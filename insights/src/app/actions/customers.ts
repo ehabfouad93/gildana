@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
+import { purgeCustomerWeb } from "@/lib/governance";
 import { canEdit, canFeature, canManageTeam, canSeeCompany, requireModule, requireWorkspace, type Viewer } from "@/lib/tenancy";
 import { approveReview, rejectReview, unmerge } from "@/modules/identity/service";
 import { forgetProjects, refreshClientCustomers, refreshCustomer, resolveLeads } from "@/modules/customers/service";
@@ -69,6 +70,8 @@ export async function deleteCustomerAction(form: FormData) {
   if (!canEdit(v) || !canFeature(v, "customers.delete")) throw new Error("You can't delete profiles.");
   const c = await getCustomer(access(v), String(form.get("id")));
   if (!c) throw new Error("Not found.");
+  // Their website visits and events go too (Postgres and ClickHouse).
+  await purgeCustomerWeb(c.id);
   await db.$transaction([
     db.lead.updateMany({ where: { customerId: c.id }, data: { customerId: "deleted" } }),
     db.identityLink.deleteMany({ where: { clientId: v.clientId, OR: [{ customerId: c.id }, { otherCustomerId: c.id }] } }),

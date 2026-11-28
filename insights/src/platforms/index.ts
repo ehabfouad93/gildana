@@ -5,10 +5,12 @@ import { linkedin } from "./linkedin";
 import { meta } from "./meta";
 import { snapchat } from "./snapchat";
 import { tiktok } from "./tiktok";
+import { dv360 } from "./dv360";
+import { stackadapt } from "./stackadapt";
 import type { Connector } from "./types";
 import { setting } from "@/lib/settings";
 
-const REAL: Partial<Record<Platform, Connector>> = { META: meta, GOOGLE: google, LINKEDIN: linkedin, SNAPCHAT: snapchat, TIKTOK: tiktok };
+const REAL: Partial<Record<Platform, Connector>> = { META: meta, GOOGLE: google, LINKEDIN: linkedin, SNAPCHAT: snapchat, TIKTOK: tiktok, DV360: dv360, STACKADAPT: stackadapt };
 
 export function registerConnector(c: Connector) {
   REAL[c.platform] = c;

@@ -1,4 +1,6 @@
-import { ingest, originAllowed, payloadSchema, siteByKey } from "@/lib/track";
+import { originAllowed, payloadSchema, siteByKey } from "@/lib/track";
+import { enqueueBeacon } from "@/lib/queue";
+import { counter } from "@/lib/telemetry";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type" };
 
@@ -30,11 +32,13 @@ export async function POST(req: Request) {
   if (!originAllowed(origin, site.domain)) return new Response(null, { status: 403, headers: CORS });
 
   try {
-    await ingest(site, parsed.data, {
+    counter("beacons_received");
+    // With Redis the worker writes it; without, it's written here as before.
+    await enqueueBeacon({ site, payload: parsed.data, meta: {
       ua: req.headers.get("user-agent") ?? "",
       country: (req.headers.get("cf-ipcountry") ?? req.headers.get("x-vercel-ip-country") ?? req.headers.get("x-country-code") ?? "").slice(0, 2).toUpperCase(),
       city: decodeURIComponent(req.headers.get("x-vercel-ip-city") ?? req.headers.get("cf-ipcity") ?? "").slice(0, 80),
-    });
+    } });
   } catch (e) {
     console.error("[collect]", (e as Error).message);
   }

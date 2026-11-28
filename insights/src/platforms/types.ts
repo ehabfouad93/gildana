@@ -108,6 +108,8 @@ export interface Connector {
   fetchLeads?(ctx: SyncContext, from: string, to: string, adIds?: { ad: string; adSet: string; campaign: string }[]): Promise<RemoteLead[]>;
   /** Cheap check whether the account delivered anything in the window; false lets a sync skip the heavy calls. */
   hasActivity?(ctx: SyncContext, from: string, to: string): Promise<boolean>;
+  /** Reporting runs as an offline job with hours of delay (DV360): skip the every-few-minutes live refresh. */
+  skipLive?: boolean;
 }
 
 export class PlatformError extends Error {

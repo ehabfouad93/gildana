@@ -141,6 +141,27 @@ API: `GET /analytics/revenue?model=&by=&from=&to=`, `GET /analytics/funnel`, `GE
 - **Next best actions** (Customers → Next actions): one action per person — answer WhatsApp, call now (high model chance / intent / visit request), re-book, remind, follow up after the visit, contract, referral, the right ad message, wait (contacted in the last 2 days) or leave alone (lost / no consent) — with reasons. Ad messages become self-updating audiences in one click; sales actions go to the team's to-do list (To-do → Team follow-ups). Journey steps list the approved creatives for their message and pre-fill them into the campaign wizard.
 - **Copilot** (Ask AI): the ads data plus CRM outcomes and attribution, audiences, experiments, WhatsApp, models and the people most likely to buy (ids only — no names, phones or emails go to the AI). Answers link to the pages with the numbers, separate attributed from measured incremental, and can suggest to-dos that are added with one click. `POST /api/v1/copilot/ask`, `GET /api/v1/ml/models`.
 
+## Programmatic (DSP gateway)
+
+Programmatic buying goes through DSP partners — no own bidder. Advertisers on **Display & Video 360** (Google login, scopes display-video + doubleclickbidmanager; uses the Google Ads OAuth client — enable the Display & Video 360 API and the DoubleClick Bid Manager API in that Google Cloud project and add the `/api/oauth/dv360/callback` redirect URI) and **StackAdapt** (API token per client, pasted on the connect page) are ad accounts like any other: they sync to campaigns / line items / creatives and daily stats, so Revenue, attribution (`dclid`, `sapid`, utm source), reports and Ask AI include them.
+
+- **Programmatic** section: campaigns and line items with spend, CPM, CTR, conversions, video completes and flight pacing; pause / resume suggestions go to To-do and are applied from there (DV360 line items and campaigns, StackAdapt campaigns). Budgets stay with the insertion order in the DSP.
+- **New programmatic campaign** (DV360): campaign created paused, insertion order and line item as drafts, optional audience from Customers (synced as a DV360 Customer Match list) and approved creatives from the library.
+- DV360 reports come from Bid Manager one-off queries (hours of delay), so DV360 only syncs on the full runs, not the 5-minute live refresh.
+- StackAdapt: the API's field names couldn't be verified against StackAdapt's reference from here; connecting a token runs a schema check and shows any mismatch on the connection. Customer-list upload and campaign creation for StackAdapt are not wired yet (done in StackAdapt); demo logins exercise the full flow.
+
+## Scale: ClickHouse, Redis / BullMQ, OpenTelemetry
+
+`docker-compose.infra.yml` runs ClickHouse, Redis, an OpenTelemetry collector, Prometheus, Tempo and Grafana (dashboard "Gildana Insights" provisioned), all on 127.0.0.1. Each is optional: without its variable the app uses the Postgres / in-process path, and Admin → Sync health shows which mode is on.
+
+- **ClickHouse** (`CLICKHOUSE_URL`): website page views, time-on-page / scroll and every interaction (clicks with coordinates) go to ClickHouse; business events (custom, conversion, form_submit, consent) are also kept in Postgres because audiences, models and attribution join them with customers. Until `npm run events:backfill` has copied older events, new ones go to both stores and reports read Postgres; after it, reports read ClickHouse (same results — checked on the demo site for pages, events, funnel, heatmap, scroll and clicked elements). `-- --drop-postgres` later removes the copied click / page-view rows from Postgres.
+- **Redis / BullMQ** (`REDIS_URL`): `/api/collect` queues beacons and answers at once (worker writes them, 20 at a time); profile refreshes after website actions (debounced per person), CRM webhook batches over 50 records (202 + retries), and audience re-evaluation a minute after CRM changes.
+- **OpenTelemetry** (`OTEL_EXPORTER_OTLP_ENDPOINT`): web and worker traces (HTTP, Prisma, every platform API call) and metrics (beacons, queue jobs, syncs, CRM records) → collector → Tempo / Prometheus → Grafana.
+- **Governance**: per-workspace retention (`Client.retentionMonths`, default 25) — website sessions / page views / events / replays and WhatsApp messages older than that are deleted nightly; ClickHouse rows also expire after 25 months. Deleting a customer also deletes their website sessions and events; `GET /api/v1/customers/{id}/export` (pii scope) returns everything held about one person.
+- **Load test**: `npm run load:collect -- --requests 2000 --concurrency 50`. Measured here on one machine: Postgres only 233 beacons/s (p95 271 ms); with Redis + ClickHouse 304/s (p95 263 ms) at the endpoint, the worker writing ~45 beacons/s behind it (bounded by per-session Postgres updates).
+
+**Server set-up (once):** install Docker → `cp infra/.env.infra.example infra/.env.infra` (set passwords) → `docker compose -f docker-compose.infra.yml --env-file infra/.env.infra up -d` → add `CLICKHOUSE_URL`, `REDIS_URL`, `OTEL_EXPORTER_OTLP_ENDPOINT` to `.env` → deploy as usual → `npm run events:backfill`.
+
 ## SEO and GEO
 
 Crawls and audits are queued from the site pages and run in the worker. The crawler respects robots.txt, follows the sitemap and internal links, and records per-page facts and issues. Optional:

@@ -68,3 +68,11 @@ describe("holdout experiments", () => {
     expect(lift(1000, 50, 1000, 50).pValue).toBeCloseTo(1);
   });
 });
+
+describe("programmatic touches", () => {
+  it("DV360 and StackAdapt click ids and sources", () => {
+    expect(platformOf({ clickIdType: "dclid", utmSource: "", refHost: "", channel: "Display" })).toBe("DV360");
+    expect(platformOf({ clickIdType: "sapid", utmSource: "", refHost: "", channel: "Display" })).toBe("STACKADAPT");
+    expect(platformOf({ clickIdType: "", utmSource: "stackadapt", refHost: "", channel: "Display" })).toBe("STACKADAPT");
+  });
+});

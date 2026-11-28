@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import { apiError, ok } from "@/modules/api/http";
 import { authorised, ingestCrm, secretOf } from "@/modules/crm/ingest";
+import { records } from "@/modules/crm/mapping";
+import { enqueueAudiences, enqueueCrm, redisUrl } from "@/lib/queue";
 
 /**
  * Inbound CRM webhook (Revenect or any CRM): one record or a list of up to 500.
@@ -21,5 +23,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!ok_) return apiError(401, "bad_signature", "Signature or secret doesn't match this connection.");
   let body: unknown;
   try { body = JSON.parse(raw); } catch { return apiError(400, "invalid_json", "The body is not valid JSON."); }
-  return ok(await ingestCrm(c.id, body));
+  // Big batches (history exports) are processed in the background with retries when Redis is on.
+  if (redisUrl() && records(body).length > 50) {
+    await enqueueCrm(c.id, body);
+    return ok({ queued: Math.min(500, records(body).length) }, 202);
+  }
+  const r = await ingestCrm(c.id, body);
+  await enqueueAudiences(c.clientId); // suppression lists catch up within a minute
+  return ok(r);
 }

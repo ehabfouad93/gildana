@@ -1,0 +1,65 @@
+# Scale services for Gildana Insights (ClickHouse, Redis, OpenTelemetry → Prometheus / Tempo → Grafana).
+# Runs next to the app (pm2 or docker-compose.yml). Every port is bound to 127.0.0.1;
+# put Grafana behind the existing reverse proxy if it should be reachable from outside.
+#
+#   cp infra/.env.infra.example infra/.env.infra   # set the passwords
+#   docker compose -f docker-compose.infra.yml --env-file infra/.env.infra up -d
+#
+# Then in the app's .env:
+#   CLICKHOUSE_URL=http://insights:<CLICKHOUSE_PASSWORD>@127.0.0.1:8123/insights
+#   REDIS_URL=redis://:<REDIS_PASSWORD>@127.0.0.1:6379
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: insights
+      CLICKHOUSE_USER: insights
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    ports: ["127.0.0.1:8123:8123"]
+    volumes: [clickhouse:/var/lib/clickhouse, ./infra/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro]
+    ulimits: { nofile: { soft: 262144, hard: 262144 } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"], interval: 10s, retries: 10 }
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: [redis:/data]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    restart: unless-stopped
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes: [./infra/otel-collector.yaml:/etc/otel/config.yaml:ro]
+    ports: ["127.0.0.1:4318:4318", "127.0.0.1:4317:4317"]
+    depends_on: [tempo]
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=30d"]
+    volumes: [./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro, prometheus:/prometheus]
+    ports: ["127.0.0.1:9090:9090"]
+
+  tempo:
+    image: grafana/tempo:2.6.0
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes: [./infra/tempo.yaml:/etc/tempo.yaml:ro, tempo:/var/tempo]
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?set GRAFANA_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3001}
+    volumes: [./infra/grafana/provisioning:/etc/grafana/provisioning:ro, ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro, grafana:/var/lib/grafana]
+    ports: ["127.0.0.1:3001:3000"]
+    depends_on: [prometheus, tempo]
+
+volumes: { clickhouse: {}, redis: {}, prometheus: {}, tempo: {}, grafana: {} }

@@ -1,7 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { customerOfVisitor, identifyVisitor, recordConsent, refreshCustomer } from "@/modules/customers/service";
+import { writeEvents, writeLeaves, writePageviews, type Leave, type Pageview } from "@/lib/events/store";
+import { customerOfVisitor, identifyVisitor, recordConsent } from "@/modules/customers/service";
+import { enqueueRefresh } from "@/lib/queue";
 import { isKeyWebEvent } from "@/modules/customers/profile";
 
 // ───────── classification (pure, unit-tested) ─────────
@@ -24,7 +26,8 @@ const MAIL = /(^|\.)(mail\.|outlook\.|gmail)/i;
 /** GA-style default channel grouping, plus "AI assistants" so GEO work shows up as traffic. */
 export function classifyChannel(x: { utmSource?: string; utmMedium?: string; refHost?: string; clickIdType?: string; selfHost?: string }): string {
   const src = (x.utmSource ?? "").toLowerCase(), med = (x.utmMedium ?? "").toLowerCase(), ref = (x.refHost ?? "").toLowerCase();
-  const paid = /^(cpc|ppc|paid|paidsearch|paid_search|paid-social|paid_social|paidsocial|cpm|cpv|display|banner|ads?)$/.test(med) || !!x.clickIdType;
+  const paid = /^(cpc|ppc|paid|paidsearch|paid_search|paid-social|paid_social|paidsocial|cpm|cpv|display|banner|programmatic|native|ads?)$/.test(med) || !!x.clickIdType;
+  if (x.clickIdType === "dclid" || x.clickIdType === "sapid" || /^(programmatic|native)$/.test(med) || /dv360|stackadapt|doubleclick/.test(src)) return "Display";
   const social = SOCIAL.test(src) || /social|^sm$/.test(med) || SOCIAL.test(ref) || ["fbclid", "ttclid", "li_fat_id", "ScCid"].includes(x.clickIdType ?? "");
   const search = SEARCH.test(src) || SEARCH.test(ref) || ["gclid", "msclkid"].includes(x.clickIdType ?? "");
   if (AI.test(ref) || /chatgpt|perplexity|claude|gemini|copilot/.test(src)) return "AI assistants";
@@ -76,7 +79,7 @@ export const payloadSchema = z.object({
 
 export type Payload = z.infer<typeof payloadSchema>;
 
-const CLICK_IDS = ["gclid", "fbclid", "ttclid", "li_fat_id", "ScCid", "msclkid"];
+const CLICK_IDS = ["gclid", "fbclid", "ttclid", "li_fat_id", "ScCid", "msclkid", "dclid", "sapid"];
 
 // Site lookups are hot (every beacon); cache briefly.
 type SiteRef = { id: string; domain: string; companyId: string; clientId: string };
@@ -131,6 +134,7 @@ export async function ingest(site: SiteRef, p: Payload, meta: Meta) {
   let converted = session.converted;
   let pageviews = 0, events = 0, maxScroll = session.maxScroll, lastTs = session.lastSeenAt, exitPath = session.exitPath;
   const eventRows: Prisma.TrackEventCreateManyInput[] = [];
+  const pvRows: Pageview[] = [], leaves: Leave[] = [];
 
   type Who = NonNullable<Payload["e"][number]["id"]>;
   type Consent = NonNullable<Payload["e"][number]["cs"]>;
@@ -145,13 +149,13 @@ export async function ingest(site: SiteRef, p: Payload, meta: Meta) {
     if (ts > lastTs) { lastTs = ts; exitPath = e.p; }
     if (e.t === "pv") {
       pageviews++;
-      await db.trackPageview.create({ data: { sessionId: sid, siteId, path: e.p, title: e.ti ?? "", ts, viewportW: Math.round(e.vw ?? 0), viewportH: Math.round(e.vh ?? 0), docH: Math.round(e.dh ?? 0), device: e.d, pvKey: e.pv ?? "" } });
+      pvRows.push({ sessionId: sid, siteId, path: e.p, title: e.ti ?? "", ts, viewportW: Math.round(e.vw ?? 0), viewportH: Math.round(e.vh ?? 0), docH: Math.round(e.dh ?? 0), device: e.d, pvKey: e.pv ?? "" });
       if (goals.some((g) => g.kind === "path" && e.p.startsWith(g.match))) converted = true;
       continue;
     }
     if (e.t === "leave") {
       maxScroll = Math.max(maxScroll, Math.round(e.sc ?? 0));
-      if (e.pv) await db.trackPageview.updateMany({ where: { sessionId: sid, pvKey: e.pv }, data: { activeSec: Math.min(3600, Math.round(e.a ?? 0)), scrollPct: Math.min(100, Math.round(e.sc ?? 0)), ...(e.dh ? { docH: Math.round(e.dh) } : {}) } });
+      if (e.pv) leaves.push({ siteId, sessionId: sid, pvKey: e.pv, activeSec: Math.min(3600, Math.round(e.a ?? 0)), scrollPct: Math.min(100, Math.round(e.sc ?? 0)), ...(e.dh ? { docH: Math.round(e.dh) } : {}), ts });
       continue;
     }
     events++;
@@ -162,7 +166,10 @@ export async function ingest(site: SiteRef, p: Payload, meta: Meta) {
       selector: e.sel ?? "", text: e.tx ?? "", ...(e.pr ? { props: e.pr } : {}),
     });
   }
-  if (eventRows.length) await db.trackEvent.createMany({ data: eventRows });
+  // Page views before their leave updates (same beacon can carry both).
+  await writePageviews(pvRows);
+  await writeLeaves(leaves);
+  await writeEvents(eventRows);
 
   await db.trackSession.update({
     where: { id: sid },
@@ -180,7 +187,7 @@ export async function ingest(site: SiteRef, p: Payload, meta: Meta) {
     const customerId = await customerOfVisitor(site, p.v);
     if (customerId) {
       if (consent) await recordConsent(site.clientId, customerId, consent, "website");
-      await refreshCustomer(customerId);
+      await enqueueRefresh(customerId);
     }
   }
 }

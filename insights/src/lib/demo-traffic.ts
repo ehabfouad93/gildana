@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { addDays, ymd } from "@/lib/dates";
 import { classifyChannel } from "@/lib/track";
+import { purge, writeEvents, writeLeaves, writePageviews } from "@/lib/events/store";
 import { leadContact } from "@/modules/customers/profile";
 import { identifyVisitor } from "@/modules/customers/service";
 
@@ -41,6 +42,7 @@ export async function generateDemoTraffic(siteId: string, days = 30) {
   const site = await db.site.findUniqueOrThrow({ where: { id: siteId }, include: { company: { include: { accounts: { include: { campaigns: { select: { name: true } } } } } } } });
   const campaignNames = site.company.accounts.flatMap((a) => a.campaigns.map((c) => c.name)).slice(0, 8);
   const today = ymd(new Date());
+  await purge(siteId);
   await db.trackSession.deleteMany({ where: { siteId } });
   if (!(await db.goal.count({ where: { siteId } }))) {
     await db.goal.createMany({ data: [{ siteId, name: "Lead form sent", kind: "path", match: "/demo-site/thank-you" }, { siteId, name: "Brochure click", kind: "event", match: "brochure" }] });
@@ -108,8 +110,9 @@ export async function generateDemoTraffic(siteId: string, days = 30) {
       });
     }
     await db.trackSession.createMany({ data: sessions });
-    await db.trackPageview.createMany({ data: views });
-    await db.trackEvent.createMany({ data: events });
+    await writePageviews(views.map((v) => ({ siteId: v.siteId, sessionId: v.sessionId, pvKey: v.pvKey ?? "", path: v.path, title: v.title ?? "", ts: new Date(v.ts as Date), viewportW: v.viewportW ?? 0, viewportH: v.viewportH ?? 0, docH: v.docH ?? 0, device: v.device ?? "desktop" })));
+    await writeLeaves(views.map((v) => ({ siteId: v.siteId, sessionId: v.sessionId, pvKey: v.pvKey ?? "", activeSec: v.activeSec ?? 0, scrollPct: v.scrollPct ?? 0, docH: v.docH ?? 0, ts: new Date(v.ts as Date) })));
+    await writeEvents(events);
   }
   await demoIdentify(siteId);
 }

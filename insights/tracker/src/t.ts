@@ -61,7 +61,7 @@
   const device = () => { const w = window.innerWidth; return w < 768 ? "mobile" : w < 1024 ? "tablet" : "desktop"; };
   const docH = () => Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
   const docW = () => Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0, 1);
-  const path = () => location.pathname + location.search.replace(/([?&])(utm_[^=]+|gclid|fbclid|ttclid|li_fat_id|ScCid|msclkid)=[^&]*/g, "$1").replace(/[?&]+$/, "");
+  const path = () => location.pathname + location.search.replace(/([?&])(utm_[^=]+|gclid|fbclid|ttclid|li_fat_id|ScCid|msclkid|dclid|sapid)=[^&]*/g, "$1").replace(/[?&]+$/, "");
 
   let queue: Record<string, unknown>[] = [];
   const push = (e: Record<string, unknown>) => { queue.push({ ...e, ts: Date.now(), p: path(), d: device() }); touch(); if (queue.length >= 20) flush(); };
@@ -93,7 +93,7 @@
     pv = rand(); active = 0; maxScroll = 0;
     const q = new URLSearchParams(location.search);
     const utm: Record<string, string> = {};
-    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "fbclid", "ttclid", "li_fat_id", "ScCid", "msclkid"]) {
+    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "fbclid", "ttclid", "li_fat_id", "ScCid", "msclkid", "dclid", "sapid"]) {
       const v = q.get(k);
       if (v) utm[k] = v.slice(0, 200);
     }

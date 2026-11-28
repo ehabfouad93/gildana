@@ -36,7 +36,8 @@ export async function addDestination(clientId: string, audienceId: string, accou
     db.adAccount.findFirst({ where: { id: accountId, connection: { clientId } }, include: { connection: true } }),
   ]);
   if (!a || !acc) throw new Error("Audience or ad account not found.");
-  if (!SUPPORTED.includes(acc.platform)) throw new Error(`${acc.platform} customer lists aren't supported — use Meta, Google or TikTok.`);
+  if (!SUPPORTED.includes(acc.platform)) throw new Error(`${acc.platform} customer lists aren't supported — use Meta, Google, TikTok or DV360.`);
+  if (!acc.connection.isDemo) activatorFor(acc.platform, false); // throws with the reason when a platform can't take lists yet
   if (acc.platform === "META" && !acc.connection.isDemo && !acc.connection.scopes.split(",").includes(WRITE_SCOPE)) throw new Error("This Meta login can only read. Reconnect it with “Connect with split tests” on the Ad accounts page.");
   return db.audienceDestination.upsert({
     where: { audienceId_accountId: { audienceId, accountId } },
@@ -96,9 +97,9 @@ export async function syncDestination(destinationId: string): Promise<{ added: n
     let externalId = d.externalId;
     const responses: unknown[] = [];
     if (!externalId) {
-      if (d.platform === "TIKTOK" && !conn.isDemo) {
+      if ((d.platform === "TIKTOK" || act.createWith) && !conn.isDemo) {
         if (!add.phones.length && !add.emails.length) throw new Error("Nobody can be sent yet (no members with a phone or email and consent).");
-        externalId = await tiktokCreateWith(ctx, d.name, add);
+        externalId = act.createWith ? await act.createWith(ctx, d.name, add) : await tiktokCreateWith(ctx, d.name, add);
         add.phones = []; add.emails = [];
       } else externalId = await act.create(ctx, d.name, "Synced from Gildana Insights customer audience");
       await db.audienceDestination.update({ where: { id: d.id }, data: { externalId } });

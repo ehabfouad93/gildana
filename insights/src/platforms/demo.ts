@@ -207,6 +207,29 @@ const FLAVOURS: Record<Platform, Flavour> = {
     formats: ["in_feed_video", "spark_ad", "topview"],
     cpm: [1.8, 5], ctr: [0.6, 1.8], cvr: [2, 9], leadGen: true,
   },
+  DV360: {
+    objectives: ["BRAND_AWARENESS", "ONLINE_ACTION", "DRIVE_TRAFFIC", "OFFLINE_ACTION"],
+    adSetNames: ["Display – Affinity Real estate", "Video – YouTube in-market Property", "Native – Contextual Investment", "Display – Customer list retargeting", "Audio – Commuters"],
+    targeting: (r) => dedupe([
+      { type: "audience", value: pick(r, ["Affinity: Home & Garden", "In-market: Real Estate", "Customer Match: Gildana high intent", "Life events: Recently moved"]) },
+      { type: "geo", value: pick(r, ["Egypt", "Saudi Arabia", "UAE", "Kuwait"]) },
+      { type: "keyword", value: pick(r, ["new cairo apartments", "sea view villas", "property investment egypt"]) },
+    ]),
+    dims: { age: ["18-24", "25-34", "35-44", "45-54", "55-64", "65+"], gender: ["male", "female", "unknown"], country: COUNTRIES, device: ["mobile", "desktop", "tablet", "ctv"] },
+    formats: ["display", "video", "native", "audio"],
+    cpm: [1.2, 6], ctr: [0.08, 0.6], cvr: [0.5, 3], leadGen: false,
+  },
+  STACKADAPT: {
+    objectives: ["AWARENESS", "ENGAGEMENT", "CONVERSION"],
+    adSetNames: ["Native – Contextual Real estate", "Display – Retargeting site visitors", "Video – CTV Premium homes", "Native – Lookalike buyers", "Display – CRM list"],
+    targeting: (r) => dedupe([
+      { type: "audience", value: pick(r, ["Contextual: Real estate", "Retargeting: Site visitors 30d", "CRM list: Gildana purchasers", "Lookalike: buyers"]) },
+      { type: "geo", value: pick(r, ["Egypt", "UAE", "Saudi Arabia"]) },
+    ]),
+    dims: { device: ["mobile", "desktop", "tablet", "ctv"], country: COUNTRIES },
+    formats: ["native", "display", "video", "ctv"],
+    cpm: [2, 8], ctr: [0.1, 0.8], cvr: [0.5, 3], leadGen: false,
+  },
 };
 
 function dedupe(items: RemoteTargetingItem[]): RemoteTargetingItem[] {

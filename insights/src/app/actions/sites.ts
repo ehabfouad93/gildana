@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { randomToken } from "@/lib/crypto";
 import { generateDemoTraffic } from "@/lib/demo-traffic";
+import { purge } from "@/lib/events/store";
 import { canEdit, canSeeCompany, companyIdWhere, requireModule, type Viewer } from "@/lib/tenancy";
 
 async function editor() {
@@ -48,6 +49,7 @@ export async function updateSiteAction(form: FormData) {
 export async function deleteSiteAction(form: FormData) {
   const v = await editor();
   const s = await ownSite(v, String(form.get("id")));
+  await purge(s.id); // ClickHouse rows don't cascade with the site
   await db.site.delete({ where: { id: s.id } });
   redirect("/sites");
 }

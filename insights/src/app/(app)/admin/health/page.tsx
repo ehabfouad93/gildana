@@ -1,3 +1,5 @@
+import { mode } from "@/lib/events/store";
+import { queueStats } from "@/lib/queue";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
 import { PLATFORM_META } from "@/lib/platforms";
@@ -17,9 +19,19 @@ export default async function Health() {
   const n = (s: string) => counts.find((c) => c.status === s)?._count ?? 0;
   const workerAge = last?.finishedAt ? Math.round((Date.now() - last.finishedAt.getTime()) / 60000) : null;
 
+  const [eventMode, qs] = await Promise.all([mode().catch(() => "postgres" as const), queueStats().catch(() => null)]);
   return (
     <>
       <PageHeader title="Sync health" sub="Every client's platform logins and sync jobs" />
+      <div className="card mb-4 text-sm">
+        <h2 className="mb-2 font-semibold">Infrastructure</h2>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div><div className="text-xs text-muted">Website events</div><div className="font-medium">{eventMode === "clickhouse" ? "ClickHouse" : eventMode === "dual" ? "Postgres + ClickHouse (run npm run events:backfill)" : "Postgres"}</div></div>
+          <div><div className="text-xs text-muted">Queues</div><div className="font-medium">{qs ? "Redis / BullMQ" : "In-process (no REDIS_URL)"}</div>
+            {qs && <div className="text-xs text-muted">{qs.map((q) => `${q.queue}: ${q.waiting ?? 0} waiting, ${q.active ?? 0} active, ${q.failed ?? 0} failed`).join(" · ")}</div>}</div>
+          <div><div className="text-xs text-muted">Telemetry</div><div className="font-medium">{process.env.OTEL_EXPORTER_OTLP_ENDPOINT ? `OpenTelemetry → ${process.env.OTEL_EXPORTER_OTLP_ENDPOINT}` : "Off (no OTEL_EXPORTER_OTLP_ENDPOINT)"}</div></div>
+        </div>
+      </div>
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
         {[["Queued", n("QUEUED")], ["Running", n("RUNNING")], ["Done", n("DONE")], ["Failed", n("FAILED")], ["Last job", workerAge == null ? "never" : `${workerAge} min ago`]].map(([k, v]) => (
           <div key={k} className="card !p-3"><div className="text-xs text-muted">{k}</div><div className="text-lg font-semibold">{v}</div></div>

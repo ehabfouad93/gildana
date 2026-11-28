@@ -1,4 +1,5 @@
 import { PlatformError, RateLimitError } from "@/platforms/types";
+import { span } from "@/lib/telemetry";
 
 type Opts = { method?: string; headers?: Record<string, string>; body?: string | URLSearchParams; tries?: number; timeoutMs?: number };
 
@@ -8,6 +9,13 @@ type Opts = { method?: string; headers?: Record<string, string>; body?: string |
  * PlatformError carrying the API's own message.
  */
 export async function fetchJson<T = unknown>(url: string, o: Opts = {}): Promise<T> {
+  // Every platform API call is a span (host and method), so slow or failing platforms show up in Grafana.
+  let host = "";
+  try { host = new URL(url).host; } catch { /* relative */ }
+  return span(`api ${host}`, { "http.method": o.method ?? "GET", "server.address": host }, () => fetchJsonInner<T>(url, o));
+}
+
+async function fetchJsonInner<T>(url: string, o: Opts): Promise<T> {
   const tries = o.tries ?? 4;
   let lastErr: unknown;
   for (let attempt = 0; attempt < tries; attempt++) {

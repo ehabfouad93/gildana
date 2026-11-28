@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import * as store from "@/lib/events/store";
 import { toDate, type Range } from "@/lib/dates";
 import { convert, fxTable } from "@/lib/fx";
 
@@ -68,43 +69,31 @@ export async function webBy(siteId: string, r: Range, dim: WebDim, limit = 100) 
 }
 
 export async function webPages(siteId: string, r: Range) {
-  return db.$queryRaw<{ path: string; title: string; views: number; sessions: number; avgTime: number; avgScroll: number; entrances: number; exits: number }[]>`
-    WITH pv AS (
-      SELECT path, MAX(title) AS title, COUNT(*)::int AS views, COUNT(DISTINCT "sessionId")::int AS sessions,
-             AVG("activeSec")::float AS "avgTime", AVG("scrollPct")::float AS "avgScroll"
-      FROM "TrackPageview" WHERE "siteId" = ${siteId} AND ts >= ${toDate(r.from)} AND ts < ${end(r)} GROUP BY path
-    ), s AS (
+  const [pv, s] = await Promise.all([
+    store.pageStats(siteId, { from: toDate(r.from), to: end(r) }),
+    db.$queryRaw<{ path: string; n: number; k: string }[]>`
       SELECT "landingPath" AS path, COUNT(*)::int AS n, 'in' AS k FROM "TrackSession" WHERE "siteId" = ${siteId} AND "startedAt" >= ${toDate(r.from)} AND "startedAt" < ${end(r)} GROUP BY 1
       UNION ALL
-      SELECT "exitPath", COUNT(*)::int, 'out' FROM "TrackSession" WHERE "siteId" = ${siteId} AND "startedAt" >= ${toDate(r.from)} AND "startedAt" < ${end(r)} GROUP BY 1
-    )
-    SELECT pv.*, COALESCE((SELECT n FROM s WHERE s.path = pv.path AND k = 'in'), 0)::int AS entrances,
-           COALESCE((SELECT n FROM s WHERE s.path = pv.path AND k = 'out'), 0)::int AS exits
-    FROM pv ORDER BY views DESC LIMIT 200`;
+      SELECT "exitPath", COUNT(*)::int, 'out' FROM "TrackSession" WHERE "siteId" = ${siteId} AND "startedAt" >= ${toDate(r.from)} AND "startedAt" < ${end(r)} GROUP BY 1`,
+  ]);
+  const n = (path: string, k: string) => s.find((x) => x.path === path && x.k === k)?.n ?? 0;
+  return pv.map((x) => ({ ...x, entrances: n(x.path, "in"), exits: n(x.path, "out") }));
 }
 
 export async function webRealtime(siteId: string) {
   const since = new Date(Date.now() - 5 * 60_000);
-  const [active, pages] = await Promise.all([
-    db.trackSession.count({ where: { siteId, lastSeenAt: { gte: since } } }),
-    db.$queryRaw<{ path: string; n: number }[]>`SELECT path, COUNT(*)::int AS n FROM "TrackPageview" WHERE "siteId" = ${siteId} AND ts >= ${since} GROUP BY 1 ORDER BY 2 DESC LIMIT 10`,
-  ]);
+  const [active, pages] = await Promise.all([db.trackSession.count({ where: { siteId, lastSeenAt: { gte: since } } }), store.realtimePages(siteId, since)]);
   return { active, pages };
 }
 
 export async function webEvents(siteId: string, r: Range) {
-  return db.$queryRaw<{ type: string; name: string; n: number; sessions: number }[]>`
-    SELECT type, name, COUNT(*)::int AS n, COUNT(DISTINCT "sessionId")::int AS sessions FROM "TrackEvent"
-    WHERE "siteId" = ${siteId} AND ts >= ${toDate(r.from)} AND ts < ${end(r)} GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 100`;
+  return store.eventCounts(siteId, { from: toDate(r.from), to: end(r) });
 }
 
 /** Sessions that hit step 1, then step 2 later in the same session, and so on. Steps are path prefixes. */
 export async function webFunnel(siteId: string, r: Range, steps: string[]) {
   if (!steps.length) return [];
-  const views = await db.trackPageview.findMany({
-    where: { siteId, ts: { gte: toDate(r.from), lt: end(r) }, OR: steps.map((s) => ({ path: { startsWith: s } })) },
-    select: { sessionId: true, path: true, ts: true }, orderBy: { ts: "asc" }, take: 200_000,
-  });
+  const views = await store.funnelViews(siteId, { from: toDate(r.from), to: end(r) }, steps);
   const bySession = new Map<string, string[]>();
   for (const v of views) bySession.set(v.sessionId, [...(bySession.get(v.sessionId) ?? []), v.path]);
   const counts = steps.map(() => 0);
@@ -150,37 +139,22 @@ export async function webAdsJoin(siteId: string, companyId: string, r: Range, cu
 export type HeatKind = "click" | "rage_click" | "dead_click";
 
 export async function heatPoints(siteId: string, path: string, device: string, r: Range, kind: HeatKind) {
-  return db.trackEvent.findMany({
-    where: { siteId, path, type: kind, device: device === "desktop" ? { in: ["desktop"] } : device, ts: { gte: toDate(r.from), lt: end(r) }, xPct: { not: null }, yPx: { not: null } },
-    select: { xPct: true, yPx: true, docH: true }, take: 50_000,
-  });
+  return store.heatPoints(siteId, path, device, { from: toDate(r.from), to: end(r) }, kind);
 }
 
 /** Share of page views that reached each 5% of page depth. */
 export async function scrollReach(siteId: string, path: string, device: string, r: Range) {
-  const rows = await db.$queryRaw<{ b: number; n: number }[]>`
-    SELECT LEAST(100, ("scrollPct" / 5) * 5)::int AS b, COUNT(*)::int AS n FROM "TrackPageview"
-    WHERE "siteId" = ${siteId} AND path = ${path} AND device = ${device} AND ts >= ${toDate(r.from)} AND ts < ${end(r)} GROUP BY 1`;
-  const total = rows.reduce((a, x) => a + x.n, 0);
+  const d = await store.scrollData(siteId, path, device, { from: toDate(r.from), to: end(r) });
+  const total = d.buckets.reduce((a, x) => a + x.n, 0);
   const out: { depth: number; pct: number }[] = [];
-  for (let d = 0; d <= 100; d += 5) out.push({ depth: d, pct: total ? (rows.filter((x) => x.b >= d).reduce((a, x) => a + x.n, 0) / total) * 100 : 0 });
-  const [dims] = await db.$queryRaw<{ docH: number | null; views: number; avgTime: number | null }[]>`
-    SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY "docH")::int AS "docH", COUNT(*)::int AS views, AVG("activeSec")::float AS "avgTime"
-    FROM "TrackPageview" WHERE "siteId" = ${siteId} AND path = ${path} AND device = ${device} AND ts >= ${toDate(r.from)} AND ts < ${end(r)} AND "docH" > 0`;
-  return { reach: out, docH: dims?.docH ?? 0, views: dims?.views ?? 0, avgTime: dims?.avgTime ?? 0 };
+  for (let dep = 0; dep <= 100; dep += 5) out.push({ depth: dep, pct: total ? (d.buckets.filter((x) => x.b >= dep).reduce((a, x) => a + x.n, 0) / total) * 100 : 0 });
+  return { reach: out, docH: d.docH, views: d.views, avgTime: d.avgTime };
 }
 
 export async function clickedElements(siteId: string, path: string, device: string, r: Range) {
-  return db.$queryRaw<{ selector: string; text: string; clicks: number; rage: number; dead: number; sessions: number }[]>`
-    SELECT selector, MAX(text) AS text, COUNT(*) FILTER (WHERE type = 'click')::int AS clicks, COUNT(*) FILTER (WHERE type = 'rage_click')::int AS rage,
-           COUNT(*) FILTER (WHERE type = 'dead_click')::int AS dead, COUNT(DISTINCT "sessionId")::int AS sessions
-    FROM "TrackEvent" WHERE "siteId" = ${siteId} AND path = ${path} AND device = ${device} AND type IN ('click', 'rage_click', 'dead_click')
-      AND ts >= ${toDate(r.from)} AND ts < ${end(r)} AND selector <> ''
-    GROUP BY 1 ORDER BY 3 DESC LIMIT 50`;
+  return store.clickedElements(siteId, path, device, { from: toDate(r.from), to: end(r) });
 }
 
 export async function heatPaths(siteId: string, r: Range) {
-  return db.$queryRaw<{ path: string; views: number }[]>`
-    SELECT path, COUNT(*)::int AS views FROM "TrackPageview" WHERE "siteId" = ${siteId} AND ts >= ${toDate(r.from)} AND ts < ${end(r)}
-    GROUP BY 1 ORDER BY 2 DESC LIMIT 50`;
+  return store.heatPaths(siteId, { from: toDate(r.from), to: end(r) });
 }

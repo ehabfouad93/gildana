@@ -10,3 +10,5 @@ coverage/
 test-results/
 playwright-report/
 public/vendor/
+infra/.env.infra
+dump.rdb

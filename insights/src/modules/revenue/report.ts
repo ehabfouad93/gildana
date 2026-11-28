@@ -35,7 +35,7 @@ export function ratios(r: RevRow) {
   };
 }
 
-const PL: Record<string, string> = { META: "Meta", GOOGLE: "Google", TIKTOK: "TikTok", LINKEDIN: "LinkedIn", SNAPCHAT: "Snapchat" };
+const PL: Record<string, string> = { META: "Meta", GOOGLE: "Google", TIKTOK: "TikTok", LINKEDIN: "LinkedIn", SNAPCHAT: "Snapchat", DV360: "DV360", STACKADAPT: "StackAdapt" };
 
 export async function revenueReport(s: RevenueScope, range: Range, model: Model, by: Dim) {
   const from = new Date(`${range.from}T00:00:00Z`), to = new Date(`${range.to}T23:59:59Z`);

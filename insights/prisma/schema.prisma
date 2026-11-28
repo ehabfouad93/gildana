@@ -30,6 +30,9 @@ enum Platform {
   LINKEDIN
   SNAPCHAT
   TIKTOK
+  /// Programmatic DSPs (Phase 5): advertisers map to ad accounts, line items / campaigns to ad sets.
+  DV360
+  STACKADAPT
 }
 
 enum Level {
@@ -99,6 +102,8 @@ model Client {
   lastAuditAt       DateTime?
   /// New campaigns, ad sets and ads can only be launched from an approval the client accepted.
   requireApproval   Boolean   @default(false)
+  /// Months raw website events, replays and CRM messages are kept (governance / retention).
+  retentionMonths   Int       @default(25)
   /// Who may be sent to ad platforms: "leads_ok" = ad-lead, CRM and API contacts unless they said no (website-only people need ads consent); "strict" = only recorded ads consent.
   activationConsent String    @default("leads_ok")
   active            Boolean   @default(true)

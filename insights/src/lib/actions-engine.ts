@@ -6,6 +6,8 @@ import { syncNow } from "@/lib/jobs";
 import { accessWhere, canEdit, canFeature, type Viewer } from "@/lib/tenancy";
 import { MAX_BUDGET_STEP } from "@/lib/proposals";
 import { WRITE_SCOPE } from "@/platforms/meta";
+import type { AdConnection } from "@prisma/client";
+import { dspChange } from "@/modules/dsp/write";
 import { setDailyBudget, setStatus } from "@/platforms/meta/write";
 
 /**
@@ -51,9 +53,10 @@ async function loadFor(v: Viewer & { clientId: string }, id: string) {
 }
 
 /** Carries out one change on the platform, then records it. */
-async function carryOut(account: { platform: string; currency: string; connection: { isDemo: boolean; scopes: string; tokenEnc: string | null } }, e: Entity, change: { status?: "ACTIVE" | "PAUSED"; dailyBudget?: number }) {
+async function carryOut(account: { id: string; platform: string; externalId: string; currency: string; connection: AdConnection }, e: Entity, change: { status?: "ACTIVE" | "PAUSED"; dailyBudget?: number }, level = "CAMPAIGN") {
   const conn = account.connection;
   if (conn.isDemo) return; // demo logins: recorded only
+  if (account.platform === "DV360" || account.platform === "STACKADAPT") return dspChange(account, level, e, change);
   if (account.platform !== "META") throw new Error("Changes can be applied on Meta accounts only for now — make this one in the platform's own ads manager.");
   if (!conn.scopes.split(",").includes(WRITE_SCOPE)) throw new Error("This Meta login can only read. Reconnect it with “Connect with split tests” on the Ad accounts page.");
   const token = decrypt(conn.tokenEnc);
@@ -80,7 +83,7 @@ export async function applyAction(v: Viewer & { clientId: string }, id: string):
   }
   const before = { status: e.status, dailyBudget: e.dailyBudget };
   try {
-    await carryOut(account, e, change);
+    await carryOut(account, e, change, action.level);
   } catch (err) {
     await db.action.update({ where: { id }, data: { status: "failed", error: (err as Error).message.slice(0, 500), decidedById: v.id, decidedAt: new Date() } });
     return { ok: false, message: (err as Error).message };
@@ -104,7 +107,7 @@ export async function undoAction(v: Viewer & { clientId: string }, id: string): 
   if (action.kind === "budget") { if (b.dailyBudget != null) change.dailyBudget = b.dailyBudget; }
   else change.status = b.status === "PAUSED" ? "PAUSED" : "ACTIVE";
   try {
-    await carryOut(account, e, change);
+    await carryOut(account, e, change, action.level);
   } catch (err) {
     return { ok: false, message: (err as Error).message };
   }

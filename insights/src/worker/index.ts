@@ -15,6 +15,9 @@ import { syncDue } from "@/modules/activation/sync";
 import { sendConversions } from "@/modules/conversions/send";
 import { predictDue } from "@/modules/predict/run";
 import { trackAllJourneys } from "@/modules/journeys/journeys";
+import { startQueueWorkers } from "@/lib/queue";
+import { counter, startTelemetry } from "@/lib/telemetry";
+import { applyRetention } from "@/lib/governance";
 import { auditDue, backfillStages, runAudit, runRules } from "@/lib/optimise-run";
 import { RateLimitError } from "@/platforms/types";
 import { enqueueInitialSync, enqueueLive, enqueueSync, liveMinutes } from "@/lib/jobs";
@@ -54,9 +57,11 @@ async function runOne(job: Claimed) {
   try {
     await syncAccount(job.accountId, from, to, (s) => lines.push(s), job.kind);
     await db.syncRun.update({ where: { id: job.id }, data: { status: "DONE", finishedAt: new Date(), log: lines.join("\n"), error: "" } });
+    counter("syncs", { result: "ok", kind: job.kind });
     console.log(`[sync] ${job.accountId} ${from}..${to} ok — ${lines.join("; ")}`);
   } catch (e) {
     const msg = (e as Error).message ?? String(e);
+    counter("syncs", { result: e instanceof RateLimitError ? "throttled" : "error", kind: job.kind });
     if (e instanceof RateLimitError) return pauseThrottled(job, e, lines);
     const retry = job.attempts < MAX_ATTEMPTS;
     await db.syncRun.update({
@@ -140,6 +145,15 @@ async function schedule() {
 }
 
 /** Once a day per workspace: the audit and the automation rules add their suggestions to the to-do list. They never change an account. */
+/** Once a day: data older than each workspace's retention is deleted. */
+let lastRetention = 0;
+async function retention() {
+  if (Date.now() - lastRetention < 24 * 60 * 60_000) return;
+  lastRetention = Date.now();
+  const r = await applyRetention();
+  if (r.sessions || r.messages) console.log(`[retention] removed ${r.sessions} old website sessions and ${r.messages} old messages`);
+}
+
 async function dailyOptimise() {
   const filled = await backfillStages();
   if (filled) console.log(`[audit] funnel stage set for ${filled} ad sets`);
@@ -154,7 +168,9 @@ async function dailyOptimise() {
 const SLOTS = Math.max(1, Math.min(10, Number(process.env.WORKER_CONCURRENCY) || 5));
 
 async function main() {
+  await startTelemetry("insights-worker");
   console.log(`[worker] started with ${SLOTS} parallel jobs`);
+  startQueueWorkers();
   let lastSchedule = 0;
   let stop = false;
   process.on("SIGTERM", () => (stop = true));
@@ -168,6 +184,7 @@ async function main() {
         await schedule().catch((e) => console.error("[schedule]", e));
         await scheduleVisibility().catch((e) => console.error("[visibility]", e));
         await dailyOptimise().catch((e) => console.error("[audit]", e.message));
+        await retention().catch((e) => console.error("[retention]", e.message));
         await resolveLeads({ budgetMs: 20_000 }).then((n) => n && console.log(`[customers] ${n} leads resolved into customer profiles`)).catch((e) => console.error("[customers]", e.message));
         await backfillVisitorKeys().catch((e) => console.error("[customers] visitor keys", e.message));
         await evaluateDue(15, 20_000).then((n) => n && console.log(`[audiences] ${n} evaluated`)).catch((e) => console.error("[audiences]", e.message));

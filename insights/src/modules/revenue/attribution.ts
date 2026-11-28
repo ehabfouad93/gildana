@@ -41,10 +41,12 @@ export function inWindow(touches: Touch[], at: Date, windowDays: number): Touch[
 
 /** Which ad platform a website visit came from (click id first, then utm_source / referrer). */
 export function platformOf(v: { clickIdType: string; utmSource: string; refHost: string; channel: string }): Platform | null {
-  const ids: Record<string, Platform> = { fbclid: "META", gclid: "GOOGLE", ttclid: "TIKTOK", li_fat_id: "LINKEDIN", ScCid: "SNAPCHAT" };
+  const ids: Record<string, Platform> = { fbclid: "META", gclid: "GOOGLE", ttclid: "TIKTOK", li_fat_id: "LINKEDIN", ScCid: "SNAPCHAT", dclid: "DV360", sapid: "STACKADAPT" };
   if (ids[v.clickIdType]) return ids[v.clickIdType];
   if (!/^Paid/.test(v.channel) && v.channel !== "Display") return null;
   const s = `${v.utmSource} ${v.refHost}`.toLowerCase();
+  if (/dv360|display.?video|doubleclick/.test(s)) return "DV360";
+  if (/stackadapt/.test(s)) return "STACKADAPT";
   if (/facebook|instagram|\bfb\b|\big\b|meta/.test(s)) return "META";
   if (/google|youtube|adwords/.test(s)) return "GOOGLE";
   if (/tiktok/.test(s)) return "TIKTOK";

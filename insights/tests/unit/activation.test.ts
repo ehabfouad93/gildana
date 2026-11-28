@@ -40,3 +40,10 @@ describe("each platform's hash format", () => {
     expect(s.low).toBeNull();
   });
 });
+
+describe("DV360 Customer Match", async () => {
+  const { dv360 } = await import("@/modules/activation/adapters");
+  it("hashes like Google (E.164 with plus)", () => {
+    expect(dv360.hash("phone", "201012345678")).toBe(sha("+201012345678"));
+  });
+});

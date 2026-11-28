@@ -24,6 +24,13 @@ export async function syncAccount(accountId: string, from: string, to: string, l
   const platform = account.platform;
   const range = { gte: toDate(from), lte: toDate(to) };
 
+  // Platforms whose reports arrive hours later only sync on the full runs.
+  if (kind === "live" && connector.skipLive) {
+    await db.adAccount.update({ where: { id: accountId }, data: { lastSyncAt: new Date(), syncError: "" } });
+    log("reports arrive with a delay on this platform — live refresh skipped");
+    return;
+  }
+
   // An account with no delivery in the window (paused, dormant, new) needs no structure or breakdown calls.
   if (connector.hasActivity) {
     let active = true;

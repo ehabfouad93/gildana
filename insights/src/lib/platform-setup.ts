@@ -123,6 +123,27 @@ export const PLATFORM_SETUP: Record<Platform, PlatformSetup> = {
       accountIdHelp: "Advertiser ID, e.g. 7012345678901234567",
     },
   },
+  DV360: {
+    portal: { label: "Google Cloud console", url: "https://console.cloud.google.com/apis/library/displayvideo.googleapis.com" },
+    fields: [],
+    // Uses the Google Ads OAuth client (same Google Cloud project).
+    required: ["GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET"],
+    steps: [
+      "In the Google Cloud project used for Google Ads: APIs & Services → Library → enable “Display & Video 360 API” and “DoubleClick Bid Manager API”.",
+      "OAuth consent screen → add the scopes …/auth/display-video and …/auth/doubleclickbidmanager.",
+      "Credentials → the OAuth client used for Google Ads → add the DV360 redirect URI below.",
+      "In DV360, the person who connects needs at least Read & write access to the partner or advertisers (Standard user) — or Read only to report only.",
+    ],
+  },
+  STACKADAPT: {
+    portal: { label: "StackAdapt", url: "https://app.stackadapt.com" },
+    fields: [],
+    required: [],
+    steps: [
+      "Nothing to set up here: each client connects with their own StackAdapt API key (StackAdapt → account settings / your StackAdapt contact provides GraphQL API access).",
+      "Connecting checks the key and the API's schema; any mismatch is shown on the connection so it can be fixed before data is relied on.",
+    ],
+  },
 };
 
 export const GENERAL_FIELDS: Field[] = [

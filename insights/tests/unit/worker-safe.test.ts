@@ -30,5 +30,10 @@ describe("modules the worker imports", () => {
     expect(typeof (await import("@/modules/ml/train")).trainWorkspace).toBe("function");
     expect(typeof (await import("@/modules/ml/score")).scoreWorkspace).toBe("function");
     expect(typeof (await import("@/modules/personalise/plan")).planWorkspace).toBe("function");
+    expect(typeof (await import("@/lib/queue")).startQueueWorkers).toBe("function");
+    expect(typeof (await import("@/lib/governance")).applyRetention).toBe("function");
+    expect(typeof (await import("@/lib/events/store")).writeEvents).toBe("function");
+    expect(typeof (await import("@/lib/telemetry")).startTelemetry).toBe("function");
+    expect(typeof (await import("@/modules/dsp/write")).dspChange).toBe("function");
   });
 });

@@ -20,6 +20,8 @@ export interface Activator {
   /** Hashes in the platform's format, from normalised values. Pure. */
   hash(type: "phone" | "email", normalised: string): string;
   create(ctx: DestCtx, name: string, description: string): Promise<string>;
+  /** Platforms that can't create an empty list do it with the first upload. */
+  createWith?(ctx: DestCtx, name: string, p: People): Promise<string>;
   add(ctx: DestCtx, id: string, p: People): Promise<unknown>;
   remove(ctx: DestCtx, id: string, p: People): Promise<unknown>;
   size(ctx: DestCtx, id: string): Promise<SizeInfo>;
@@ -173,12 +175,52 @@ export const demo: Activator = {
   size: async () => ({ low: null, high: null, note: "Demo account — no platform to report matches." }),
 };
 
-export const SUPPORTED: Platform[] = ["META", "GOOGLE", "TIKTOK"];
+// ───────── Display & Video 360: Customer Match (first-party) audience ─────────
+
+const DV = "https://displayvideo.googleapis.com/v4";
+const dvPost = <T,>(ctx: DestCtx, path: string, body: unknown) => fetchJson<T>(`${DV}/${path}`, { method: "POST", headers: { Authorization: `Bearer ${ctx.token}`, "content-type": "application/json" }, body: JSON.stringify(body), tries: 1 });
+// One contact per hash: Insights sends phones and emails as separate identifiers of the same list.
+const contacts = (p: People) => [...p.phones.map((h) => ({ hashedPhoneNumbers: [h] })), ...p.emails.map((h) => ({ hashedEmails: [h] }))];
+
+export const dv360: Activator = {
+  // Same format as Google Ads Customer Match: E.164 phone with "+", lower-case email, SHA-256.
+  hash: (t, v) => sha(t === "phone" ? `+${v}` : v),
+  create: async () => "",
+  async createWith(ctx, name, p) {
+    const first = contacts(p).slice(0, 10_000);
+    if (!first.length) throw new Error("Nobody to upload yet.");
+    const r = await dvPost<{ firstPartyAndPartnerAudienceId: string }>(ctx, `firstPartyAndPartnerAudiences?advertiserId=${ctx.accountExternalId}`, {
+      displayName: name.slice(0, 240), description: "Synced from Gildana Insights customer audience", audienceType: "CUSTOMER_MATCH_CONTACT_INFO", membershipDurationDays: 540,
+      contactInfoList: { contactInfos: first },
+    });
+    const id = String(r.firstPartyAndPartnerAudienceId);
+    const rest = contacts(p).slice(10_000);
+    for (const part of chunks(rest, 10_000)) await dvPost(ctx, `firstPartyAndPartnerAudiences/${id}:editCustomerMatchMembers`, { advertiserId: ctx.accountExternalId, addedContactInfoList: { contactInfos: part } });
+    return id;
+  },
+  async add(ctx, id, p) {
+    for (const part of chunks(contacts(p), 10_000)) await dvPost(ctx, `firstPartyAndPartnerAudiences/${id}:editCustomerMatchMembers`, { advertiserId: ctx.accountExternalId, addedContactInfoList: { contactInfos: part } });
+    return { sent: p.phones.length + p.emails.length };
+  },
+  async remove(ctx, id, p) {
+    for (const part of chunks(contacts(p), 10_000)) await dvPost(ctx, `firstPartyAndPartnerAudiences/${id}:editCustomerMatchMembers`, { advertiserId: ctx.accountExternalId, removedContactInfoList: { contactInfos: part } });
+    return { removed: p.phones.length + p.emails.length };
+  },
+  async size(ctx, id) {
+    const a: any = await fetchJson(`${DV}/firstPartyAndPartnerAudiences/${id}?advertiserId=${ctx.accountExternalId}`, { headers: { Authorization: `Bearer ${ctx.token}` } });
+    const n = Number(a.activeDisplayAudienceSize ?? a.displayAudienceSize);
+    return n > 0 ? { low: n, high: null, note: "DV360's active audience size" } : { low: null, high: null, note: "DV360 hasn't reported a size yet (small lists show no size)." };
+  },
+};
+
+export const SUPPORTED: Platform[] = ["META", "GOOGLE", "TIKTOK", "DV360", "STACKADAPT"];
 
 export function activatorFor(platform: Platform, isDemo: boolean): Activator {
   if (isDemo) return demo;
   if (platform === "META") return meta;
   if (platform === "GOOGLE") return google;
   if (platform === "TIKTOK") return tiktok;
+  if (platform === "DV360") return dv360;
+  if (platform === "STACKADAPT") throw new Error("StackAdapt customer lists aren't available through Insights yet — upload the list in StackAdapt (demo accounts can try the flow).");
   throw new Error(`${platform} customer-list audiences aren't supported yet.`);
 }
