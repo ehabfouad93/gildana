@@ -8,6 +8,7 @@ export const MODULES = [
   { key: "creatives", label: "Creatives", path: "/creatives" },
   { key: "audiences", label: "Audiences", path: "/audiences" },
   { key: "customers", label: "Customers (360 profiles, identity)", path: "/customers" },
+  { key: "revenue", label: "Revenue (funnel, attribution, ROAS, experiments)", path: "/revenue" },
   { key: "google", label: "Google Search", path: "/google" },
   { key: "sites", label: "Websites (analytics, heatmaps, SEO, GEO)", path: "/sites" },
   { key: "reports", label: "Reports & share links", path: "/reports" },
@@ -64,6 +65,8 @@ export const FEATURES = [
   { key: "customers.audiences", module: "customers", label: "Build audiences and journeys" },
   { key: "customers.activate", module: "customers", label: "Sync audiences to ad accounts and activate journeys" },
   { key: "customers.crm", module: "customers", label: "CRM connections, imports and offline conversions" },
+  { key: "revenue.experiments", module: "revenue", label: "Create and stop holdout experiments" },
+  { key: "customers.whatsapp", module: "customers", label: "WhatsApp conversations" },
   { key: "general.sync_breakdowns", module: "general", label: "“Sync breakdowns now” button" },
   { key: "general.ai_chat", module: "general", label: "Ask AI about your numbers" },
 ] as const;

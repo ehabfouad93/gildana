@@ -118,6 +118,7 @@ model Client {
   crms        CrmConnection[]
   conversions ConversionSetting[]
   predictions PredictionModel[]
+  experiments Experiment[]
 }
 
 model Company {
@@ -1229,6 +1230,7 @@ model Audience {
 
   members      AudienceMember[]
   destinations AudienceDestination[]
+  experiments  Experiment[]
 
   @@index([clientId])
 }
@@ -1302,6 +1304,8 @@ model AudienceSyncBatch {
   identifiers      Int                 @default(0)
   skippedNoConsent Int                 @default(0)
   skippedNoContact Int                 @default(0)
+  /// Members kept out because they are in a running experiment's holdout group.
+  skippedHoldout   Int                 @default(0)
   /// ok | error
   status           String
   error            String              @default("")
@@ -1447,4 +1451,60 @@ model PredictionModel {
   cells      Json
 
   @@index([clientId, trainedAt])
+}
+
+// ───────────────────────── Revenue intelligence (Phase 3) ─────────────────────────
+
+/// Credit for one outcome (qualified, meeting, reservation, purchase…) given to one touch under one model.
+/// Rebuilt from the timeline; an outcome with no touch gets one "unattributed" row so totals stay whole.
+model AttributionRecord {
+  id             String    @id @default(cuid())
+  clientId       String
+  customerId     String
+  outcomeEventId String
+  /// qualified | meeting_booked | meeting_attended | reservation | purchase
+  outcome        String
+  /// first | last | linear | position
+  model          String
+  touchKey       String
+  /// ad lead | website visit | none
+  touchKind      String
+  platform       Platform?
+  channel        String
+  campaignId     String?
+  adSetId        String?
+  adId           String?
+  projectId      String?
+  credit         Float
+  value          Float     @default(0)
+  currency       String    @default("")
+  occurredAt     DateTime
+  touchAt        DateTime?
+
+  @@unique([outcomeEventId, model, touchKey])
+  @@index([clientId, model, occurredAt])
+  @@index([campaignId])
+}
+
+/// Holdout test on an audience: a fixed share of members is never sent to the ad platform,
+/// so the difference in outcomes is the measured incremental effect.
+model Experiment {
+  id          String    @id @default(cuid())
+  clientId    String
+  client      Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  audienceId  String
+  audience    Audience  @relation(fields: [audienceId], references: [id], onDelete: Cascade)
+  name        String
+  holdoutPct  Int       @default(10)
+  /// The outcome measured: meeting_booked | reservation | purchase | qualified
+  metric      String
+  /// running | stopped
+  status      String    @default("running")
+  startedAt   DateTime  @default(now())
+  endedAt     DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([clientId])
+  @@index([audienceId, status])
 }

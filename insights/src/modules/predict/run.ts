@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { forgetCells } from "@/modules/customers/service";
+import { rebuildAttribution } from "@/modules/revenue/build";
 import { predict, signalCounts, train, LADDER, NEXT, type Cell, type History } from "./model";
 
 /**
@@ -74,6 +75,8 @@ export async function predictDue(budgetMs = 30_000): Promise<number> {
     if (c.predictions[0] && Date.now() - c.predictions[0].trainedAt.getTime() < DAY) continue;
     const { cells } = await trainClient(c.id);
     await scoreClient(c.id, cells);
+    // Attribution is rebuilt on the same nightly pass (outcomes and touches change with the CRM).
+    await rebuildAttribution(c.id).catch((e) => console.error("[attribution]", c.id, (e as Error).message));
     // Keep the last 10 versions.
     const old = await db.predictionModel.findMany({ where: { clientId: c.id }, orderBy: { trainedAt: "desc" }, skip: 10, select: { id: true } });
     if (old.length) await db.predictionModel.deleteMany({ where: { id: { in: old.map((o) => o.id) } } });

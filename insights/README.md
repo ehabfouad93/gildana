@@ -125,6 +125,15 @@ All under **Customers** (tabs), built on the customer profiles above (`src/modul
 
 API: `GET/POST /audiences`, `GET/PATCH /audiences/{id}`, `POST /audiences/{id}/evaluate|activate|sync`, `GET /audiences/{id}/insights`, `GET /customers/{id}/prediction`.
 
+## Revenue, attribution, experiments, WhatsApp
+
+- **Revenue** section: ad spend joined to CRM outcomes — leads (as the platforms report them), qualified, meetings booked / attended, reservations, sales, revenue — with CPL, CPQL, cost per meeting, attendance, cost per reservation, CAC and ROAS, by platform, campaign, ad set, ad, project, channel or month, with the usual filters. Outcomes are counted in the period they happened.
+- **Attribution** (`src/modules/revenue`): touches are ad lead forms (campaign / ad set / ad) and website visits that came from ads, search, social, email or referrals (direct visits are not touches; a visit's campaign comes from `utm_campaign` = campaign id or exact name). Each outcome is credited under last-touch, first-touch, linear and position-based (40/20/40) with a 90-day window; outcomes with no touch stay as "Unattributed". Rebuilt nightly by the worker and on demand. Shown as *attributed*.
+- **Incrementality**: holdout experiments on a synced audience — a random, stable share of members is never sent to the ad platforms; the difference in the chosen outcome (meeting, reservation, sale…) after entering the audience, with a 95% interval and p-value, is the *measured incremental* effect. Flags when there isn't enough data.
+- **WhatsApp** (Customers → WhatsApp): conversations from the CRM webhook — who is waiting for a reply and how long, median reply time, pricing and visit questions, conversations that led to a meeting, per agent, and how meeting rates differ between fast and slow replies. Messages naming a project are tagged with it.
+
+API: `GET /analytics/revenue?model=&by=&from=&to=`, `GET /analytics/funnel`, `GET/POST /experiments`, `GET /experiments/{id}`.
+
 ## SEO and GEO
 
 Crawls and audits are queued from the site pages and run in the worker. The crawler respects robots.txt, follows the sitemap and internal links, and records per-page facts and issues. Optional:

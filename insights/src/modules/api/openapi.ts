@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { batchSchema, eventSchema, identifySchema, listQuery } from "./schemas";
 import { activateBody, audienceBody, audiencePatch } from "./audiences";
+import { experimentBody, revenueQuery } from "./revenue";
 
 /** The OpenAPI 3.1 document for /api/v1, generated from the same zod schemas that validate requests. */
 
@@ -33,6 +34,7 @@ export function openApi(baseUrl: string) {
       schemas: {
         Error: { type: "object", properties: { error: { type: "object", properties: { code: { type: "string" }, message: { type: "string" } } } } },
         Identify: json(identifySchema), Event: json(eventSchema), Batch: json(batchSchema),
+        Experiment: json(experimentBody),
         AudienceIn: rule(json(audienceBody)), AudiencePatch: rule(json(audiencePatch)), Activate: json(activateBody),
         Customer: {
           type: "object",
@@ -83,6 +85,20 @@ export function openApi(baseUrl: string) {
           parameters: [idParam], requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { 200: okJson("{ accepted, duplicates, failed }"), 401: err },
         },
       },
+      "/analytics/revenue": {
+        get: {
+          summary: "Spend joined to attributed outcomes (qualified, meetings, reservations, sales, revenue) with CPL, CPQL, cost per meeting / reservation, CAC and ROAS", tags: ["Revenue"],
+          description: "Attributed: credit for outcomes under the chosen model (last, first, linear, position-based 40/20/40; 90-day window, direct visits aren't touches). Not experimentally measured incrementality — see /experiments.",
+          parameters: Object.entries((json(revenueQuery) as { properties: Record<string, Record<string, unknown>> }).properties).map(([name, schema]) => ({ name, in: "query", required: false, schema })),
+          responses: { 200: okJson("{ rows, total }") },
+        },
+      },
+      "/analytics/funnel": { get: { summary: "Leads → qualified → meetings → attended → reservations → sales with step conversion and cost per step", tags: ["Revenue"], parameters: Object.entries((json(revenueQuery) as { properties: Record<string, Record<string, unknown>> }).properties).filter(([n]) => n !== "by").map(([name, schema]) => ({ name, in: "query", required: false, schema })), responses: { 200: okJson("Funnel") } } },
+      "/experiments": {
+        get: { summary: "Holdout experiments with their measured incremental results (difference, 95% interval, p-value)", tags: ["Revenue"], responses: { 200: okJson("{ items }") } },
+        post: { summary: "Start a holdout experiment on a synced audience", tags: ["Revenue"], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Experiment" } } } }, responses: { 201: okJson("Experiment"), 409: err } },
+      },
+      "/experiments/{id}": { get: { summary: "One experiment and its result", tags: ["Revenue"], parameters: [idParam], responses: { 200: okJson("Experiment"), 404: err } } },
       "/events/batch": { post: { summary: "Record up to 500 events", tags: ["Events"], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Batch" } } } }, responses: { 200: okJson("{ accepted, duplicates, failed: [{ index, error }] }"), 400: err } } },
     },
   };

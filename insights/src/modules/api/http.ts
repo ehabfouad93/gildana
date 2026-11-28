@@ -42,7 +42,7 @@ function limited(id: string): boolean {
 }
 
 /** The caller, or an error response. `need` is the scope this endpoint requires. */
-export async function apiContext(req: Request, need: Scope): Promise<ApiCtx | Response> {
+export async function apiContext(req: Request, need: Scope, section: "customers" | "revenue" = "customers"): Promise<ApiCtx | Response> {
   const bearer = (req.headers.get("authorization") ?? "").match(/^Bearer\s+(gk_[A-Za-z0-9_-]{20,})$/)?.[1];
   if (bearer) {
     const k = await db.apiKey.findUnique({ where: { hash: sha(bearer) } });
@@ -55,7 +55,7 @@ export async function apiContext(req: Request, need: Scope): Promise<ApiCtx | Re
   }
   const v = await getViewer();
   if (!v?.clientId) return apiError(401, "unauthenticated", "Send `Authorization: Bearer <API key>` or sign in.");
-  if (!canUse(v, "customers")) return apiError(403, "forbidden", "Customers isn't one of your sections.");
+  if (!canUse(v, section)) return apiError(403, "forbidden", `${section === "revenue" ? "Revenue" : "Customers"} isn't one of your sections.`);
   if (need === "write" && !canEdit(v)) return apiError(403, "read_only", "Your role is read-only.");
   if (limited(`u:${v.id}`)) return apiError(429, "rate_limited", `More than ${LIMIT} calls a minute.`);
   const pii = canFeature(v, "customers.pii");

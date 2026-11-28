@@ -2,7 +2,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { recordEvent } from "@/modules/customers/events";
-import { refreshCustomer } from "@/modules/customers/service";
+import { projectsOf, refreshCustomer } from "@/modules/customers/service";
+import { matchProjects } from "@/modules/customers/profile";
 import { identify } from "@/modules/identity/service";
 import { mapRecord, records, type Mapping } from "./mapping";
 
@@ -42,7 +43,9 @@ export async function ingestCrm(connectionId: string, body: unknown, opts: { max
       // Profile details first (name, budget), then the event itself.
       const who = await identify({ clientId: c.clientId, companyId: c.companyId, ids: it.ids, source, at: it.occurredAt, profile: { name: it.name, budgetText: it.budget } });
       if (!who) throw new Error("Nothing in the record identifies a person.");
-      const ev = { source: "crm", customerId: who.customerId, companyId: c.companyId, occurredAt: it.occurredAt, project: it.project || undefined, value: it.value, currency: it.currency, title: it.title, properties: it.properties };
+      // A WhatsApp message that names a project (by name or any spelling) is tagged with it.
+      const mentioned = !it.project && it.type.startsWith("whatsapp") && it.properties.detail ? matchProjects(String(it.properties.detail), await projectsOf(c.clientId))[0] : undefined;
+      const ev = { source: "crm", customerId: who.customerId, companyId: c.companyId, occurredAt: it.occurredAt, project: it.project || mentioned || undefined, value: it.value, currency: it.currency, title: it.title, properties: it.properties };
       const r = await recordEvent(c.clientId, { ...ev, eventId: `${c.id}:${it.eventId}`, type: it.type }, { refresh: false });
       // WhatsApp questions about prices or visits are buying signals of their own.
       for (const t of it.tags) await recordEvent(c.clientId, { ...ev, eventId: `${c.id}:${it.eventId}:${t}`, type: t === "pricing" ? "whatsapp_pricing" : "whatsapp_meeting_request" }, { refresh: false });

@@ -5,6 +5,7 @@ import { connectorFor } from "@/platforms";
 import { WRITE_SCOPE } from "@/platforms/meta";
 import { RateLimitError } from "@/platforms/types";
 import { freshToken } from "@/worker/sync";
+import { holdoutsOf, isHeldOut } from "@/modules/revenue/experiments";
 import { activatorFor, tiktokCreateWith, SUPPORTED, type DestCtx, type People } from "./adapters";
 
 /**
@@ -64,9 +65,12 @@ export async function syncDestination(destinationId: string): Promise<{ added: n
       where: { audienceId: d.audienceId, leftAt: null },
       select: { customer: { select: { id: true, identifiers: { select: { type: true, valueEnc: true, source: true } }, consents: { where: { purpose: d.audience.consentPurpose }, orderBy: { at: "desc" }, take: 1, select: { status: true } } } } },
     });
-    let noConsent = 0, noContact = 0;
+    let noConsent = 0, noContact = 0, heldOut = 0;
     const desired = new Map<string, { phones: string[]; emails: string[] }>();
+    const holdouts = await holdoutsOf(d.audienceId);
     for (const { customer: c } of members) {
+      // A running experiment's holdout group is never sent — that's what makes its lift measurable.
+      if (holdouts.length && isHeldOut(c.id, holdouts)) { heldOut++; continue; }
       if (!mayActivate(d.audience.client.activationConsent as ConsentMode, c.consents[0]?.status, c.identifiers.map((i) => i.source))) { noConsent++; continue; }
       const val = (t: string) => c.identifiers.filter((i) => i.type === t && i.valueEnc).map((i) => decrypt(i.valueEnc!));
       const phones = [...new Set([...val("phone"), ...val("whatsapp_id")])].map((v) => act.hash("phone", v));
@@ -114,8 +118,8 @@ export async function syncDestination(destinationId: string): Promise<{ added: n
     });
     await db.audienceSyncBatch.update({
       where: { id: batch.id },
-      data: { status: "ok", added: upserts.length, removed: gone.length, identifiers: add.phones.length + add.emails.length + remove.phones.length + remove.emails.length, skippedNoConsent: noConsent, skippedNoContact: noContact, response: JSON.parse(JSON.stringify(responses).slice(0, 20_000) || "null") as Prisma.InputJsonValue, finishedAt: new Date() },
-    }).catch(async () => db.audienceSyncBatch.update({ where: { id: batch.id }, data: { status: "ok", added: upserts.length, removed: gone.length, skippedNoConsent: noConsent, skippedNoContact: noContact, finishedAt: new Date() } }));
+      data: { status: "ok", added: upserts.length, removed: gone.length, identifiers: add.phones.length + add.emails.length + remove.phones.length + remove.emails.length, skippedNoConsent: noConsent, skippedNoContact: noContact, skippedHoldout: heldOut, response: JSON.parse(JSON.stringify(responses).slice(0, 20_000) || "null") as Prisma.InputJsonValue, finishedAt: new Date() },
+    }).catch(async () => db.audienceSyncBatch.update({ where: { id: batch.id }, data: { status: "ok", added: upserts.length, removed: gone.length, skippedNoConsent: noConsent, skippedNoContact: noContact, skippedHoldout: heldOut, finishedAt: new Date() } }));
     return { added: upserts.length, removed: gone.length };
   } catch (e) {
     const msg = (e as Error).message.slice(0, 500);
