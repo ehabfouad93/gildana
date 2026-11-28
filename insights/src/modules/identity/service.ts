@@ -108,7 +108,7 @@ export async function identify(input: IdentifyInput): Promise<IdentifyResult> {
 async function attachIds(tx: Tx, clientId: string, scopeId: string, customerId: string, ids: CleanId[], source: string, at: Date, method: string) {
   await tx.customerIdentifier.createMany({
     skipDuplicates: true,
-    data: ids.map((i) => ({ clientId, scopeId, customerId, type: i.type, hash: i.hash, valueEnc: encrypt(i.value), display: i.display, verified: i.verified, source, firstSeenAt: at, lastSeenAt: at })),
+    data: ids.map((i) => ({ clientId, scopeId, customerId, type: i.type, hash: i.hash, valueEnc: encrypt(i.value), display: i.display, verified: i.verified, source, firstSeenAt: at, lastSeenAt: at, visitorKey: i.type === "anon_id" ? i.value : null })),
   });
   const rows = await tx.customerIdentifier.findMany({ where: { customerId, OR: ids.map((i) => ({ type: i.type, hash: i.hash })) }, select: { id: true, type: true, hash: true } });
   await tx.identityLink.createMany({
@@ -230,3 +230,10 @@ export async function unmerge(clientId: string, linkId: string, userId: string):
 
 /** Whether any identifier on this record proves who someone is (not only a browser or a lead id). */
 export const provesIdentity = (ids: RawId[]) => ids.some((i) => PROVES_IDENTITY(i.type) && String(i.value ?? "").trim());
+
+/** Browser ids stored before visitorKey existed get it filled in (one-off, cheap when done). */
+export async function backfillVisitorKeys(): Promise<number> {
+  const rows = await db.customerIdentifier.findMany({ where: { type: "anon_id", visitorKey: null }, select: { id: true, valueEnc: true }, take: 2000 });
+  for (const r of rows) await db.customerIdentifier.update({ where: { id: r.id }, data: { visitorKey: r.valueEnc ? decrypt(r.valueEnc) : "" } });
+  return rows.length;
+}

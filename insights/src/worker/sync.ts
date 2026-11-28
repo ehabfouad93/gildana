@@ -206,7 +206,7 @@ async function demoSplitTests(accountId: string): Promise<SyncContext["splitTest
  * Access token for a real connection, refreshed first when it is within ten
  * minutes of expiry (Google, LinkedIn, Snapchat and TikTok tokens are short-lived).
  */
-async function freshToken(conn: AdConnection, connector: Connector): Promise<string> {
+export async function freshToken(conn: AdConnection, connector: Connector): Promise<string> {
   // An account a client shared with Gildana syncs through Gildana's own login.
   if (conn.agencySourceId) {
     const source = await db.adConnection.findUnique({ where: { id: conn.agencySourceId } });

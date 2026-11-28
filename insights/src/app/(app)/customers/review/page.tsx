@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { approveReviewAction, rejectReviewAction } from "@/app/actions/customers";
 import { ScoreBar, StagePill, when } from "@/components/customer-bits";
+import { CustomersNav } from "@/components/customers-nav";
 import { PageHeader } from "@/components/shell";
 import { canEdit, canFeature, requireModule } from "@/lib/tenancy";
 import { pendingReviews } from "@/modules/customers/query";
@@ -36,6 +37,7 @@ export default async function Review() {
       <PageHeader title="Identity review" sub="Possible matches that need a person to decide — nothing is merged until you approve">
         <Link className="btn-ghost" href="/customers">← Customers</Link>
       </PageHeader>
+      <CustomersNav active="/customers/review" />
       <div className="space-y-3">
         {items.map((r) => (
           <div key={r.id} className="card">

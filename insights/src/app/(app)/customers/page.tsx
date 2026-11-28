@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { resolveNowAction } from "@/app/actions/customers";
 import { ScoreBar, StagePill, when } from "@/components/customer-bits";
+import { CustomersNav } from "@/components/customers-nav";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
 import { canEdit, canFeature, requireModule } from "@/lib/tenancy";
@@ -33,10 +34,10 @@ export default async function Customers({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title="Customers" sub={`${counts.total.toLocaleString()} people across ads, website and CRM — joined only on CRM ID, phone, email or account, never on IP or behaviour`}>
-        {canFeature(v, "customers.review") && <Link className="btn-ghost" href="/customers/review">Identity review{counts.pendingReviews ? <span className="pill bg-amber-100 text-amber-800">{counts.pendingReviews}</span> : null}</Link>}
-        {canFeature(v, "customers.projects") && <Link className="btn-ghost" href="/customers/projects">Projects</Link>}
+        {canFeature(v, "customers.review") && counts.pendingReviews > 0 && <Link className="btn-ghost" href="/customers/review">To review <span className="pill bg-amber-100 text-amber-800">{counts.pendingReviews}</span></Link>}
         <a className="btn-ghost" href="/api/v1/docs" target="_blank" rel="noreferrer">API</a>
       </PageHeader>
+      <CustomersNav active="/customers" />
 
       {sp.deleted && <div className="card mb-4 border-emerald-200 text-sm">The profile was deleted.</div>}
       {unresolved > 0 && (

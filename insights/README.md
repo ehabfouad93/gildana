@@ -112,6 +112,19 @@ One profile per person across ad leads, the website, CRM and WhatsApp (`src/modu
 
 REST API `/api/v1` (OpenAPI at `/api/v1/openapi.json`, Swagger UI at `/api/v1/docs`), authenticated with workspace keys from **Settings → API keys** (scopes `read`, `write`, `pii`; 600 calls/min) or the signed-in session: `GET /customers`, `/customers/{id}`, `/customers/{id}/timeline`, `/customers/{id}/scores`, `POST /customers/identify`, `/events/track`, `/events/batch` (deduplicated by `event_id`). Writes go to the audit log.
 
+## Audiences, activation, journeys, CRM, predictions
+
+All under **Customers** (tabs), built on the customer profiles above (`src/modules/{audiences,activation,journeys,crm,conversions,predict}`).
+
+- **Audiences**: rule trees with AND / OR / NOT groups over events (count, project, last N days or a date range, "never did"), website visits, stage, project, scores (incl. next-step probability), consent, contact details, source, first/last seen, city, budget and other audiences. Live size preview while editing; compiled to one SQL query; re-evaluated every 15 minutes by the worker (entered / left kept). Templates include the brief's example (project + payment plan + 2 visits in 7 days + intent ≥ 60 + no reservation) and the suppression lists (meeting booked, purchasers).
+- **Activation**: sync to Meta custom audiences, Google Customer Match and TikTok custom audiences — only hashed phones and emails, each in the platform's format; additions and removals follow the audience (removals use the hashes stored at send time, so deleted profiles are removed too). Consent: "leads and CRM contacts unless they said no" (default) or "only recorded consent". Match counts appear only when the platform reports them. A synced Meta audience opens the campaign wizard pre-filled (`/campaigns/new?include=<destination>&exclude=…`). Meta needs the `ads_management` login ("Connect with split tests").
+- **Journeys**: funnel templates (awareness → features → units → payment plans → visit; missed meeting; owner referral). Each step is an audience (people sit in the furthest step they qualify for), plus an exit list used as the exclusion. Activating creates and syncs the audiences; each step's ad set is created from the wizard (with approvals when the workspace requires them). Nothing launches on its own.
+- **CRM (Revenect or any CRM)**: `POST /api/v1/integrations/crm/{id}/webhook` with an HMAC signature, Bearer secret or `?token=`. Field paths and stage names are mapped per connection (English and Arabic defaults). WhatsApp messages arrive the same way; pricing and visit questions become buying signals. CSV import for history (Customers → Import). Demo workspaces can load demo CRM history.
+- **Offline conversions**: qualified / meeting / reservation / purchase sent to the Meta Conversions API, Google (enhanced conversions for leads) and TikTok Events API per ad account, each event once, only for people of that account's company or with a lead from it.
+- **Next-step prediction**: learned nightly from the workspace's own history — of everyone who reached a stage ≥ 30 days ago, how many moved on within 30 days, overall and per signal (payment plan twice, pricing questions, visit request, came back, no-show); cells under 30 people aren't used. Every profile shows the likely next step, probability, typical days, evidence and next best action (updated on every profile change). The table is visible under Customers → CRM & conversions.
+
+API: `GET/POST /audiences`, `GET/PATCH /audiences/{id}`, `POST /audiences/{id}/evaluate|activate|sync`, `GET /audiences/{id}/insights`, `GET /customers/{id}/prediction`.
+
 ## SEO and GEO
 
 Crawls and audits are queued from the site pages and run in the worker. The crawler respects robots.txt, follows the sitemap and internal links, and records per-page facts and issues. Optional:

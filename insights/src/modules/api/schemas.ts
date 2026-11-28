@@ -21,7 +21,7 @@ export const identifySchema = z.object({
 export const EVENT_TYPES = [
   "project_view", "unit_view", "price_view", "payment_plan_view", "brochure_download", "video_play", "video_complete", "form_submit", "whatsapp_click", "call_click",
   "meeting_booking", "crm_lead", "qualified", "meeting_booked", "meeting_attended", "meeting_no_show", "reservation", "purchase", "lost", "stage_change",
-  "whatsapp_in", "whatsapp_out", "note",
+  "whatsapp_in", "whatsapp_out", "whatsapp_pricing", "whatsapp_meeting_request", "note",
 ] as const;
 
 export const eventSchema = z.object({

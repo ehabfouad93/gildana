@@ -61,6 +61,9 @@ export const FEATURES = [
   { key: "customers.review", module: "customers", label: "Review, merge and undo merges of profiles" },
   { key: "customers.delete", module: "customers", label: "Delete customer profiles" },
   { key: "customers.projects", module: "customers", label: "Manage projects" },
+  { key: "customers.audiences", module: "customers", label: "Build audiences and journeys" },
+  { key: "customers.activate", module: "customers", label: "Sync audiences to ad accounts and activate journeys" },
+  { key: "customers.crm", module: "customers", label: "CRM connections, imports and offline conversions" },
   { key: "general.sync_breakdowns", module: "general", label: "“Sync breakdowns now” button" },
   { key: "general.ai_chat", module: "general", label: "Ask AI about your numbers" },
 ] as const;

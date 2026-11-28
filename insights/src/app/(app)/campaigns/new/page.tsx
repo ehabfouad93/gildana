@@ -36,6 +36,18 @@ export default async function NewCampaign({ searchParams }: { searchParams: Prom
       initial = c.accountId; fromName = c.name;
     }
   }
+  // From Customers → Audiences / Journeys: the synced custom audience as the targeting, the journey's exit list excluded.
+  const destIds = (k: string) => (typeof sp[k] === "string" ? String(sp[k]).split(",").filter(Boolean).slice(0, 10) : []);
+  if (destIds("include").length) {
+    const ds = await db.audienceDestination.findMany({ where: { id: { in: [...destIds("include"), ...destIds("exclude")] }, platform: "META", externalId: { not: "" }, accountId: { in: accounts.map((a) => a.id) } }, include: { audience: { select: { name: true } } } });
+    const item = (d: (typeof ds)[number]) => ({ type: "audience", value: d.name, externalId: d.externalId });
+    const inc = ds.filter((d) => destIds("include").includes(d.id)), exc = ds.filter((d) => destIds("exclude").includes(d.id) && d.accountId === inc[0]?.accountId);
+    if (inc.length) {
+      initial = inc[0].accountId;
+      prefill = { ...(prefill ?? {}), name: typeof sp.name === "string" ? sp.name.slice(0, 120) : `${inc[0].audience.name} — retargeting`, groups: [inc.map(item)], exclusions: exc.map(item), advantageAudience: false } as typeof prefill;
+      fromName = inc[0].audience.name;
+    }
+  }
   const ads = await db.ad.findMany({
     where: { accountId: { in: accounts.map((a) => a.id) }, creativeExternalId: { not: "" } }, orderBy: { updatedAt: "desc" }, take: 400,
     select: { accountId: true, name: true, headline: true, creativeExternalId: true, campaign: { select: { name: true } } },

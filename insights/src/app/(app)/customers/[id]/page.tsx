@@ -6,6 +6,8 @@ import { SOURCE_ICON, ScoreBar, StagePill, when } from "@/components/customer-bi
 import { PageHeader } from "@/components/shell";
 import { canEdit, canFeature, requireModule } from "@/lib/tenancy";
 import { getCustomer } from "@/modules/customers/query";
+import { STAGE_LABEL, type Stage } from "@/modules/customers/profile";
+import { db } from "@/lib/db";
 import { timeline } from "@/modules/customers/service";
 
 export const metadata = { title: "Customer" };
@@ -25,6 +27,10 @@ export default async function Customer360({ params, searchParams }: { params: Pr
   if (!c) notFound();
   if (c.id !== id) redirect(`/customers/${c.id}`); // merged: show the live profile
   const items = await timeline(c.id, 300);
+  const [inAudiences, inJourneys] = await Promise.all([
+    db.audienceMember.findMany({ where: { customerId: c.id, leftAt: null, audience: { journeyId: null } }, include: { audience: { select: { id: true, name: true } } } }),
+    db.journeyEnrollment.findMany({ where: { customerId: c.id }, include: { journey: { select: { id: true, name: true, steps: true } } } }),
+  ]);
   const review = canEdit(v) && canFeature(v, "customers.review");
   const touch = (t: Record<string, unknown> | null) => !t ? "—" : t.kind === "lead" ? [t.platform, t.campaign, t.adSet, t.ad].filter(Boolean).join(" › ") : [t.channel, t.source, t.campaign && `“${t.campaign}”`].filter(Boolean).join(" · ");
 
@@ -47,6 +53,12 @@ export default async function Customer360({ params, searchParams }: { params: Pr
             <dt className="text-muted">First seen</dt><dd>{when(c.firstSeenAt)}</dd>
             <dt className="text-muted">Last seen</dt><dd>{when(c.lastSeenAt)}</dd>
           </dl>
+          <h3 className="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-muted">Audiences and journeys</h3>
+          <ul className="space-y-0.5 text-xs">
+            {inAudiences.map((m) => <li key={m.id}><Link className="hover:underline" href={`/customers/audiences/${m.audience.id}`}>{m.audience.name}</Link> <span className="text-muted">since {when(m.enteredAt)}</span></li>)}
+            {inJourneys.map((e) => <li key={e.id}><Link className="hover:underline" href={`/customers/journeys/${e.journey.id}`}>{e.journey.name}</Link> <span className="text-muted">· {e.exitedAt ? `left: ${e.exitReason}` : `step ${e.step + 1}: ${(e.journey.steps as { name: string }[])[e.step]?.name ?? ""}`}</span></li>)}
+            {!inAudiences.length && !inJourneys.length && <li className="text-muted">None.</li>}
+          </ul>
           <h3 className="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-muted">Consent</h3>
           {Object.keys(c.consent).length ? (
             <ul className="space-y-0.5 text-xs">{Object.entries(c.consent).map(([p, s]) => <li key={p}><span className={s.status === "granted" ? "text-good" : "text-bad"}>{s.status === "granted" ? "✓" : "✕"}</span> {p} <span className="text-muted">· {s.source}, {when(s.at)}</span></li>)}</ul>
@@ -67,7 +79,14 @@ export default async function Customer360({ params, searchParams }: { params: Pr
               </div>
             ))}
           </div>
-          <p className="mt-3 text-xs text-muted">Conversion probability appears once CRM outcomes (meetings, reservations, sales) are connected, measured from your own history.</p>
+          <div className="mt-4 rounded-lg bg-bg p-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="font-medium">Likely next step{c.next.step ? `: ${STAGE_LABEL[c.next.step as Stage] ?? c.next.step}` : ""}</span>
+              {c.next.probability != null && <span className="text-lg font-semibold tabular-nums">{Math.round(c.next.probability * 100)}%{c.next.days != null && <span className="ms-1 text-xs font-normal text-muted">typically in {c.next.days} days</span>}</span>}
+            </div>
+            <p className="text-xs text-muted">{c.next.evidence ?? c.next.reason ?? "Calculated nightly from your own history (leads, CRM stages, sales)."}</p>
+            {c.next.action && <p className="mt-1 text-xs"><b>Next best action:</b> {c.next.action}</p>}
+          </div>
         </div>
       </div>
 

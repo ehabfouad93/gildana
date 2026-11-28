@@ -1,9 +1,18 @@
 import { z } from "zod";
 import { batchSchema, eventSchema, identifySchema, listQuery } from "./schemas";
+import { activateBody, audienceBody, audiencePatch } from "./audiences";
 
 /** The OpenAPI 3.1 document for /api/v1, generated from the same zod schemas that validate requests. */
 
 const json = (s: z.ZodType) => z.toJSONSchema(s, { target: "openapi-3.0", io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+
+/** The rule tree is recursive; it is documented as an object (the builder in the app shows every condition). */
+function rule(schema: Record<string, unknown>) {
+  const props = { ...((schema.properties as Record<string, unknown>) ?? {}) };
+  props.rule = { type: "object", description: "{ op: 'and' | 'or', not?: boolean, items: [condition | group] }. Conditions: { kind: 'event', type, days?, count?, op?, not?, projectId? }, { kind: 'visits', op, count, days }, { kind: 'stage', in: [...] }, { kind: 'project', projectId }, { kind: 'score', score: 'intent'|'value'|'identity'|'probability', op, value }, { kind: 'consent', purpose, status }, { kind: 'contact', has }, { kind: 'source', value }, { kind: 'seen', field, within, days }, { kind: 'city', in }, { kind: 'budget', op, value }, { kind: 'audience', audienceId, not? }.", example: { op: "and", items: [{ kind: "event", type: "payment_plan_view", days: 30 }, { kind: "visits", op: ">=", count: 2, days: 7 }, { kind: "score", score: "intent", op: ">=", value: 60 }, { kind: "event", type: "reservation", not: true }] } };
+  const { $defs: _d, definitions: _x, ...rest } = schema;
+  return { ...rest, properties: props };
+}
 
 const err = { description: "Error", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } };
 const okJson = (description: string, ref?: string) => ({ description, content: { "application/json": { schema: ref ? { $ref: `#/components/schemas/${ref}` } : { type: "object" } } } });
@@ -24,6 +33,7 @@ export function openApi(baseUrl: string) {
       schemas: {
         Error: { type: "object", properties: { error: { type: "object", properties: { code: { type: "string" }, message: { type: "string" } } } } },
         Identify: json(identifySchema), Event: json(eventSchema), Batch: json(batchSchema),
+        AudienceIn: rule(json(audienceBody)), AudiencePatch: rule(json(audiencePatch)), Activate: json(activateBody),
         Customer: {
           type: "object",
           properties: {
@@ -53,6 +63,26 @@ export function openApi(baseUrl: string) {
         },
       },
       "/events/track": { post: { summary: "Record one server-side event (CRM stage, meeting, reservation, purchase, WhatsApp…)", tags: ["Events"], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Event" } } } }, responses: { 200: okJson("{ customer_id, duplicate }"), 400: err } } },
+      "/customers/{id}/prediction": { get: { summary: "Likely next step, probability, typical days and next best action — with the history it is based on", tags: ["Customers"], parameters: [idParam], responses: { 200: okJson("Prediction"), 404: err } } },
+      "/audiences": {
+        get: { summary: "List audiences with their ad-platform destinations", tags: ["Audiences"], responses: { 200: okJson("{ items }") } },
+        post: { summary: "Create a rule-based audience (evaluated at once, then every 15 minutes)", tags: ["Audiences"], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/AudienceIn" } } } }, responses: { 201: okJson("Audience"), 400: err } },
+      },
+      "/audiences/{id}": {
+        get: { summary: "One audience", tags: ["Audiences"], parameters: [idParam], responses: { 200: okJson("Audience"), 404: err } },
+        patch: { summary: "Change name, rule or status", tags: ["Audiences"], parameters: [idParam], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/AudiencePatch" } } } }, responses: { 200: okJson("Audience"), 404: err, 409: err } },
+      },
+      "/audiences/{id}/evaluate": { post: { summary: "Re-evaluate membership now", tags: ["Audiences"], parameters: [idParam], responses: { 200: okJson("{ entered, left, size }") } } },
+      "/audiences/{id}/activate": { post: { summary: "Sync to an ad account: Meta custom audience, Google Customer Match or TikTok custom audience (hashed phones and emails)", tags: ["Audiences"], parameters: [idParam], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Activate" } } } }, responses: { 200: okJson("Audience with destinations — `matched` only when the platform reported it"), 422: err } } },
+      "/audiences/{id}/sync": { post: { summary: "Push the latest additions and removals now", tags: ["Audiences"], parameters: [idParam], responses: { 200: okJson("Audience") } } },
+      "/audiences/{id}/insights": { get: { summary: "Size, entered / left in 7 days, outcomes after entering (attributed, not incremental)", tags: ["Audiences"], parameters: [idParam], responses: { 200: okJson("Insights") } } },
+      "/integrations/crm/{id}/webhook": {
+        post: {
+          summary: "Inbound CRM webhook (Revenect or any CRM): leads, stage changes, meetings, reservations, sales, WhatsApp messages", tags: ["Integrations"], security: [],
+          description: "Authenticate with `X-Gildana-Signature: sha256=<HMAC-SHA256 of the raw body with the connection secret>`, `Authorization: Bearer <secret>`, or `?token=<secret>`. Body: one record, a list, or `{ data: [...] }`, up to 500 records. Field names and stage names are mapped per connection (Customers → CRM & conversions).",
+          parameters: [idParam], requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } }, responses: { 200: okJson("{ accepted, duplicates, failed }"), 401: err },
+        },
+      },
       "/events/batch": { post: { summary: "Record up to 500 events", tags: ["Events"], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Batch" } } } }, responses: { 200: okJson("{ accepted, duplicates, failed: [{ index, error }] }"), 400: err } } },
     },
   };

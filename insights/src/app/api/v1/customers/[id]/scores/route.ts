@@ -11,7 +11,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     identityConfidence: { score: c.scores.identity, why: c.why.identity ?? [] },
     purchaseIntent: { score: c.scores.intent, why: c.why.intent ?? [] },
     customerValue: { score: c.scores.value, why: c.why.value ?? [] },
-    conversionProbability: { score: null, why: [{ label: "Needs CRM outcomes (meetings, reservations, sales) to be measured from your own history", points: 0 }] },
-    method: "rules-v1",
+    conversionProbability: c.next.probability != null
+      ? { nextStep: c.next.step, probability: c.next.probability, typicalDays: c.next.days, evidence: c.next.evidence, nextBestAction: c.next.action }
+      : { nextStep: c.next.step, probability: null, reason: c.next.reason ?? "Not calculated yet (runs nightly).", nextBestAction: c.next.action },
+    method: { scores: "rules-v1", prediction: "transitions-v1 (own history, 30-day window, ≥30 people per cell)" },
   });
 }

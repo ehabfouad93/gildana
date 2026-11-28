@@ -108,6 +108,10 @@ export async function getCustomer(a: Access, id: string) {
       otherId: l.customerId === full.id ? l.otherCustomerId : l.customerId, survivor: l.customerId === full.id,
     })),
     consent: consentSummary(full.consents),
+    next: {
+      step: full.nextStep || null, probability: full.nextProb, days: full.nextDays, action: full.nextAction || null,
+      evidence: ((full.nextWhy as { evidence?: string } | null)?.evidence) ?? null, reason: ((full.nextWhy as { reason?: string } | null)?.reason) ?? null,
+    },
   };
 }
 

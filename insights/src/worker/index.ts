@@ -9,6 +9,12 @@ import { lastNDays, ymd } from "@/lib/dates";
 import { refreshFxRates } from "@/lib/fx";
 import { deliverLeads } from "@/lib/lead-sync";
 import { resolveLeads } from "@/modules/customers/service";
+import { backfillVisitorKeys } from "@/modules/identity/service";
+import { evaluateDue } from "@/modules/audiences/evaluate";
+import { syncDue } from "@/modules/activation/sync";
+import { sendConversions } from "@/modules/conversions/send";
+import { predictDue } from "@/modules/predict/run";
+import { trackAllJourneys } from "@/modules/journeys/journeys";
 import { auditDue, backfillStages, runAudit, runRules } from "@/lib/optimise-run";
 import { RateLimitError } from "@/platforms/types";
 import { enqueueInitialSync, enqueueLive, enqueueSync, liveMinutes } from "@/lib/jobs";
@@ -163,6 +169,12 @@ async function main() {
         await scheduleVisibility().catch((e) => console.error("[visibility]", e));
         await dailyOptimise().catch((e) => console.error("[audit]", e.message));
         await resolveLeads({ budgetMs: 20_000 }).then((n) => n && console.log(`[customers] ${n} leads resolved into customer profiles`)).catch((e) => console.error("[customers]", e.message));
+        await backfillVisitorKeys().catch((e) => console.error("[customers] visitor keys", e.message));
+        await evaluateDue(15, 20_000).then((n) => n && console.log(`[audiences] ${n} evaluated`)).catch((e) => console.error("[audiences]", e.message));
+        await trackAllJourneys().catch((e) => console.error("[journeys]", e.message));
+        await syncDue(20_000).then((n) => n && console.log(`[activation] ${n} destinations synced`)).catch((e) => console.error("[activation]", e.message));
+        await predictDue(30_000).then((n) => n && console.log(`[predict] ${n} workspaces retrained`)).catch((e) => console.error("[predict]", e.message));
+        await sendConversions(15_000).then((n) => n && console.log(`[conversions] sent ${n}`)).catch((e) => console.error("[conversions]", e.message));
         await deliverLeads().then((r) => (r.sent || r.failed) && console.log(`[leads] sent ${r.sent}, failed ${r.failed}`)).catch((e) => console.error("[leads]", e.message));
         await refreshFxRates().then((n) => n && console.log(`[fx] stored ${n} exchange rates`)).catch((e) => console.error("[fx]", e.message));
       }

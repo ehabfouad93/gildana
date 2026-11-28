@@ -19,5 +19,11 @@ describe("modules the worker imports", () => {
     expect(typeof (await import("@/lib/lead-sync")).deliverLeads).toBe("function");
     expect(typeof (await import("@/modules/customers/service")).resolveLeads).toBe("function");
     expect(typeof (await import("@/lib/demo-traffic")).generateDemoTraffic).toBe("function");
+    expect(typeof (await import("@/modules/audiences/evaluate")).evaluateDue).toBe("function");
+    expect(typeof (await import("@/modules/activation/sync")).syncDue).toBe("function");
+    expect(typeof (await import("@/modules/conversions/send")).sendConversions).toBe("function");
+    expect(typeof (await import("@/modules/predict/run")).predictDue).toBe("function");
+    expect(typeof (await import("@/modules/journeys/journeys")).trackAllJourneys).toBe("function");
+    expect(typeof (await import("@/modules/crm/ingest")).ingestCrm).toBe("function");
   });
 });

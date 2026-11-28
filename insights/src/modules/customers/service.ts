@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { identify, scopeOf } from "@/modules/identity/service";
 import { ID_LABEL, idHash, strength, type IdType } from "@/modules/identity/rules";
+import { predict, signalCounts, type Cell } from "@/modules/predict/model";
 import { EVENT_LABEL, identityScore, intentScore, isKeyWebEvent, leadContact, matchProjects, parseBudget, stageOf, valueScore, type Ev, type ProjectRef } from "./profile";
 
 /** Worker-safe customer services: profile refresh, lead resolution, website hooks, timeline. */
@@ -16,6 +17,17 @@ export async function projectsOf(clientId: string) {
   return list;
 }
 export const forgetProjects = (clientId: string) => projCache.delete(clientId);
+
+const cellCache = new Map<string, { at: number; cells: Cell[] | null }>();
+async function latestCells(clientId: string): Promise<Cell[] | null> {
+  const hit = cellCache.get(clientId);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.cells;
+  const m = await db.predictionModel.findFirst({ where: { clientId }, orderBy: { trainedAt: "desc" }, select: { cells: true } });
+  const cells = (m?.cells as unknown as Cell[] | undefined) ?? null;
+  cellCache.set(clientId, { at: Date.now(), cells });
+  return cells;
+}
+export const forgetCells = (clientId: string) => cellCache.delete(clientId);
 
 /** Website visitors ("siteId:visitorId") behind a customer's browser identifiers. */
 export async function visitorsOf(customerId: string): Promise<{ siteId: string; visitorId: string }[]> {
@@ -59,6 +71,10 @@ export async function refreshCustomer(customerId: string) {
   const projectIds = new Set<string>(events.flatMap((e) => (e.projectId ? [e.projectId] : [])));
   for (const e of web.events) for (const id of matchProjects(`${e.props?.project ?? ""} ${e.props?.path ?? ""}`, projects)) projectIds.add(id);
   for (const s of web.sessions) for (const id of matchProjects(`${s.landingPath} ${s.utmCampaign}`, projects)) projectIds.add(id);
+  for (const e of c.events) {
+    const p = (e.props as Record<string, unknown>) ?? {};
+    if (e.type === "lead" || p.project) for (const id of matchProjects(`${p.campaign ?? ""} ${p.adSet ?? ""} ${p.form ?? ""} ${p.project ?? ""}`, projects)) projectIds.add(id);
+  }
 
   const budget = c.budget ?? parseBudget(c.budgetText);
   const purchases = events.filter((e) => e.type === "purchase");
@@ -74,10 +90,18 @@ export async function refreshCustomer(customerId: string) {
   const touch = (t: (typeof touches)[number] | undefined) => (t ? (JSON.parse(JSON.stringify(t)) as Prisma.InputJsonValue) : undefined);
   const last = Math.max(+c.lastSeenAt, ...events.map((e) => +e.occurredAt), ...visits.map((v) => +v.startedAt));
 
+  // Next step from the workspace's latest learned table (retrained nightly), for the stage and signals as they are now.
+  const stage = stageOf(events, visits);
+  const cells = await latestCells(c.clientId);
+  const pred = cells ? predict(cells, stage, signalCounts([...events.map((e) => ({ type: e.type, at: e.occurredAt })), ...visits.map((v) => ({ type: "visit", at: v.startedAt }))], new Date())) : null;
+  const next = !pred ? {} : pred.probability == null
+    ? { nextStep: pred.next ?? "", nextProb: null, nextDays: null, nextWhy: { reason: pred.reason }, nextAction: pred.action }
+    : { nextStep: pred.next, nextProb: Math.round(pred.probability * 1000) / 1000, nextDays: pred.days, nextWhy: { evidence: pred.evidence, signal: pred.signal, n: pred.n, model: "transitions-v1" }, nextAction: pred.action };
   await db.customer.update({
     where: { id: c.id },
     data: {
-      stage: stageOf(events, visits), intentScore: intent.score, valueScore: value.score, identityScore: ident.score,
+      ...next,
+      stage, intentScore: intent.score, valueScore: value.score, identityScore: ident.score,
       scoreWhy: { intent: intent.why, value: value.why, identity: ident.why }, projectIds: [...projectIds], budget: c.budget ?? budget,
       firstTouch: touch(touches[0]) ?? undefined, lastTouch: touch(touches.at(-1)) ?? undefined, lastSeenAt: new Date(last),
     },
@@ -216,4 +240,32 @@ export async function timeline(customerId: string, limit = 300): Promise<Timelin
   }
   for (const e of web.events) items.push({ at: e.occurredAt, source: "website", type: e.type, title: EVENT_LABEL[e.type] ?? e.type, detail: [e.props?.project, e.props?.unit, e.props?.path].filter(Boolean).join(" · "), props: e.props });
   return items.sort((a, b) => +b.at - +a.at).slice(0, limit);
+}
+
+/** Everything an audience rule can look at, for one customer (pure evaluation, "why is this person in it"). */
+export async function customerFacts(customerId: string) {
+  const c = await db.customer.findUniqueOrThrow({
+    where: { id: customerId },
+    include: { identifiers: { select: { source: true } }, events: { select: { type: true, occurredAt: true, projectId: true } }, consents: true, audiences: { where: { leftAt: null }, select: { audienceId: true } } },
+  });
+  const web = await webActivity(c.id, 3650);
+  const consent = Object.fromEntries(Object.entries(consentSummary(c.consents)).map(([k, v]) => [k, v.status]));
+  return {
+    stage: c.stage, projectIds: c.projectIds, scores: { intent: c.intentScore, value: c.valueScore, identity: c.identityScore, probability: c.nextProb },
+    city: c.city, budget: c.budget, hasPhone: !!c.phoneEnc, hasEmail: !!c.emailEnc, sources: [...new Set(c.identifiers.map((i) => i.source))],
+    firstSeenAt: c.firstSeenAt, lastSeenAt: c.lastSeenAt, consent,
+    events: [...c.events.map((e) => ({ type: e.type, at: e.occurredAt, projectId: e.projectId })), ...web.events.map((e) => ({ type: e.type, at: e.occurredAt, projectId: null as string | null, project: String(e.props?.project ?? "") }))],
+    visits: web.sessions.map((s) => s.startedAt), audiences: c.audiences.map((a) => a.audienceId),
+  };
+}
+
+/** After projects change: re-tag every live customer of the workspace (in the background, oldest refresh first). */
+export async function refreshClientCustomers(clientId: string): Promise<number> {
+  let n = 0, cursor: string | undefined;
+  for (;;) {
+    const batch = await db.customer.findMany({ where: { clientId, mergedIntoId: null }, orderBy: { id: "asc" }, take: 500, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), select: { id: true } });
+    if (!batch.length) return n;
+    for (const c of batch) { await refreshCustomer(c.id).catch(() => {}); n++; }
+    cursor = batch.at(-1)!.id;
+  }
 }

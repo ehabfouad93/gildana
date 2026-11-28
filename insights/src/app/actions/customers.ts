@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { canEdit, canFeature, canManageTeam, canSeeCompany, requireModule, requireWorkspace, type Viewer } from "@/lib/tenancy";
 import { approveReview, rejectReview, unmerge } from "@/modules/identity/service";
-import { forgetProjects, refreshCustomer, resolveLeads } from "@/modules/customers/service";
+import { forgetProjects, refreshClientCustomers, refreshCustomer, resolveLeads } from "@/modules/customers/service";
 import { getCustomer } from "@/modules/customers/query";
 import { SCOPES, newKey, type Scope } from "@/modules/api/http";
 
@@ -113,6 +113,8 @@ export async function saveProjectAction(form: FormData) {
   if (id) await db.project.updateMany({ where: { id, clientId: v.clientId }, data });
   else await db.project.create({ data: { ...data, clientId: v.clientId } });
   forgetProjects(v.clientId);
+  // Existing customers are re-tagged with the project in the background; the page doesn't wait.
+  void refreshClientCustomers(v.clientId).catch((e) => console.error("[projects] re-tag", (e as Error).message));
   revalidatePath("/customers/projects");
 }
 

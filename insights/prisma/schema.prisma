@@ -99,6 +99,8 @@ model Client {
   lastAuditAt       DateTime?
   /// New campaigns, ad sets and ads can only be launched from an approval the client accepted.
   requireApproval   Boolean   @default(false)
+  /// Who may be sent to ad platforms: "leads_ok" = ad-lead, CRM and API contacts unless they said no (website-only people need ads consent); "strict" = only recorded ads consent.
+  activationConsent String    @default("leads_ok")
   active            Boolean   @default(true)
   onboardedAt       DateTime?
   createdAt         DateTime  @default(now())
@@ -111,6 +113,11 @@ model Client {
   projects    Project[]
   customers   Customer[]
   apiKeys     ApiKey[]
+  audiences   Audience[]
+  journeys    Journey[]
+  crms        CrmConnection[]
+  conversions ConversionSetting[]
+  predictions PredictionModel[]
 }
 
 model Company {
@@ -179,16 +186,18 @@ model AdAccount {
   syncError      String       @default("")
   createdAt      DateTime     @default(now())
 
-  campaigns  Campaign[]
-  adSets     AdSet[]
-  ads        Ad[]
-  stats      StatDaily[]
-  breakdown  StatBreakdown[]
-  keywords   Keyword[]
-  terms      SearchTerm[]
-  placements Placement[]
-  leads      Lead[]
-  syncRuns   SyncRun[]
+  campaigns            Campaign[]
+  adSets               AdSet[]
+  ads                  Ad[]
+  stats                StatDaily[]
+  breakdown            StatBreakdown[]
+  keywords             Keyword[]
+  terms                SearchTerm[]
+  placements           Placement[]
+  leads                Lead[]
+  audienceDestinations AudienceDestination[]
+  conversionSettings   ConversionSetting[]
+  syncRuns             SyncRun[]
 
   @@unique([connectionId, externalId])
   @@index([companyId])
@@ -610,6 +619,7 @@ model TrackEvent {
 
   @@index([siteId, path, type, ts])
   @@index([siteId, type, ts])
+  @@index([sessionId])
 }
 
 model TrackReplay {
@@ -1054,9 +1064,18 @@ model Customer {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
+  /// Next-step prediction (src/modules/predict): most likely next stage, its probability and the evidence.
+  nextStep   String @default("")
+  nextProb   Float?
+  nextDays   Int?
+  nextWhy    Json?
+  nextAction String @default("")
+
   identifiers CustomerIdentifier[]
   events      CustomerEvent[]
   consents    ConsentRecord[]
+  audiences   AudienceMember[]
+  journeys    JourneyEnrollment[]
 
   @@index([clientId, mergedIntoId, lastSeenAt])
   @@index([scopeId])
@@ -1079,10 +1098,13 @@ model CustomerIdentifier {
   display     String   @default("")
   verified    Boolean  @default(false)
   source      String   @default("")
+  /// anon_id only: "siteId:visitorId" (a random first-party id, not personal data) for joining tracker tables.
+  visitorKey  String?
   firstSeenAt DateTime @default(now())
   lastSeenAt  DateTime @default(now())
 
   @@unique([scopeId, type, hash])
+  @@index([visitorKey])
   @@index([customerId])
 }
 
@@ -1179,4 +1201,250 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   @@index([clientId, createdAt])
+}
+
+// ───────────────────────── Audiences, activation, journeys (Phase 2) ─────────────────────────
+
+/// A dynamic segment of customers defined by a rule tree (see src/modules/audiences/rules.ts).
+model Audience {
+  id              String    @id @default(cuid())
+  clientId        String
+  client          Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  companyId       String?
+  name            String
+  description     String    @default("")
+  rule            Json
+  /// active | paused
+  status          String    @default("active")
+  /// Consent purpose required before a member is sent to an ad platform.
+  consentPurpose  String    @default("ads")
+  template        String    @default("")
+  /// Created by a journey step (managed there).
+  journeyId       String?
+  size            Int       @default(0)
+  lastEvaluatedAt DateTime?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  members      AudienceMember[]
+  destinations AudienceDestination[]
+
+  @@index([clientId])
+}
+
+model AudienceMember {
+  id         String    @id @default(cuid())
+  audienceId String
+  audience   Audience  @relation(fields: [audienceId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  enteredAt  DateTime  @default(now())
+  /// Set when the customer no longer matches; cleared if they match again.
+  leftAt     DateTime?
+
+  @@unique([audienceId, customerId])
+  @@index([audienceId, leftAt])
+  @@index([customerId])
+}
+
+/// An audience kept in sync with a custom audience / customer list on an ad account.
+model AudienceDestination {
+  id          String    @id @default(cuid())
+  audienceId  String
+  audience    Audience  @relation(fields: [audienceId], references: [id], onDelete: Cascade)
+  accountId   String
+  account     AdAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  platform    Platform
+  externalId  String    @default("")
+  name        String
+  /// pending | ok | error | paused
+  status      String    @default("pending")
+  sentCount   Int       @default(0)
+  /// Only what the platform itself reports; null = not reported.
+  matchedLow  Int?
+  matchedHigh Int?
+  matchNote   String    @default("")
+  lastSyncAt  DateTime?
+  nextSyncAt  DateTime  @default(now())
+  attempts    Int       @default(0)
+  lastError   String    @default("")
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  sent    DestinationMember[]
+  batches AudienceSyncBatch[]
+
+  @@unique([audienceId, accountId])
+  @@index([status, nextSyncAt])
+}
+
+/// What was sent to a destination: hashes are kept so a person can be removed
+/// from the platform even after their profile is deleted.
+model DestinationMember {
+  destinationId String
+  destination   AudienceDestination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  customerId    String
+  phoneHashes   String[]            @default([])
+  emailHashes   String[]            @default([])
+  addedAt       DateTime            @default(now())
+
+  @@id([destinationId, customerId])
+}
+
+model AudienceSyncBatch {
+  id               String              @id @default(cuid())
+  destinationId    String
+  destination      AudienceDestination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  added            Int                 @default(0)
+  removed          Int                 @default(0)
+  /// Hashed identifiers sent (phones + emails).
+  identifiers      Int                 @default(0)
+  skippedNoConsent Int                 @default(0)
+  skippedNoContact Int                 @default(0)
+  /// ok | error
+  status           String
+  error            String              @default("")
+  response         Json?
+  startedAt        DateTime            @default(now())
+  finishedAt       DateTime?
+
+  @@index([destinationId, startedAt])
+}
+
+/// An automated remarketing / retention sequence: ordered steps, each an audience
+/// with its message, synced to an ad account; launched only after approval.
+model Journey {
+  id            String    @id @default(cuid())
+  clientId      String
+  client        Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  companyId     String?
+  name          String
+  template      String    @default("")
+  /// draft | active | paused
+  status        String    @default("draft")
+  /// [{ key, name, rule, message, creativeHint, frequencyPerWeek }]
+  steps         Json
+  /// Rule for leaving the journey (e.g. meeting booked).
+  exitRule      Json?
+  accountId     String?
+  activatedAt   DateTime?
+  activatedById String?
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  enrollments JourneyEnrollment[]
+
+  @@index([clientId])
+}
+
+model JourneyEnrollment {
+  id         String    @id @default(cuid())
+  journeyId  String
+  journey    Journey   @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  step       Int
+  enteredAt  DateTime  @default(now())
+  stepAt     DateTime  @default(now())
+  exitedAt   DateTime?
+  exitReason String    @default("")
+
+  @@unique([journeyId, customerId])
+  @@index([journeyId, step])
+}
+
+// ───────────────────────── CRM, offline conversions, prediction ─────────────────────────
+
+/// A CRM sending stages, meetings, reservations, sales and WhatsApp messages in
+/// (Revenect, any CRM with webhooks, or CSV imports).
+model CrmConnection {
+  id          String    @id @default(cuid())
+  clientId    String
+  client      Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  companyId   String?
+  /// revenect | webhook | csv
+  kind        String
+  name        String
+  secretEnc   String
+  /// Field and stage mapping (src/modules/crm/mapping.ts).
+  mapping     Json      @default("{}")
+  active      Boolean   @default(true)
+  received    Int       @default(0)
+  lastEventAt DateTime?
+  lastError   String    @default("")
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  deliveries CrmDelivery[]
+
+  @@index([clientId])
+}
+
+/// Inbound log (no contact details): what arrived and what happened to it.
+model CrmDelivery {
+  id           String        @id @default(cuid())
+  connectionId String
+  connection   CrmConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  receivedAt   DateTime      @default(now())
+  /// ok | duplicate | error | ignored
+  status       String
+  eventType    String        @default("")
+  customerId   String?
+  error        String        @default("")
+
+  @@index([connectionId, receivedAt])
+}
+
+/// Sends CRM outcomes back to an ad platform as conversions (Meta CAPI, Google, TikTok).
+model ConversionSetting {
+  id          String    @id @default(cuid())
+  clientId    String
+  client      Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  accountId   String
+  account     AdAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  platform    Platform
+  /// Meta pixel / dataset id, Google conversion action resource, TikTok pixel code.
+  destination String
+  /// { qualified: "Qualified", meeting_booked: "Schedule", reservation: "Reservation", purchase: "Purchase" }
+  events      Json
+  enabled     Boolean   @default(true)
+  since       DateTime  @default(now())
+  sent        Int       @default(0)
+  lastSentAt  DateTime?
+  lastError   String    @default("")
+  createdAt   DateTime  @default(now())
+
+  sends ConversionSend[]
+
+  @@unique([accountId, destination])
+}
+
+model ConversionSend {
+  id        String            @id @default(cuid())
+  settingId String
+  setting   ConversionSetting @relation(fields: [settingId], references: [id], onDelete: Cascade)
+  eventId   String
+  /// ok | error | skipped
+  status    String
+  error     String            @default("")
+  response  Json?
+  sentAt    DateTime          @default(now())
+
+  @@unique([settingId, eventId])
+}
+
+/// Next-step prediction table learned from the workspace's own history.
+model PredictionModel {
+  id         String   @id @default(cuid())
+  clientId   String
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  version    String
+  trainedAt  DateTime @default(now())
+  windowDays Int
+  people     Int
+  cells      Json
+
+  @@index([clientId, trainedAt])
 }

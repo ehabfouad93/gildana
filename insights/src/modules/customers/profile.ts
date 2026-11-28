@@ -13,7 +13,8 @@ export const EVENT_LABEL: Record<string, string> = {
   form_submit: "Sent a website form", whatsapp_click: "Clicked WhatsApp", call_click: "Clicked to call", meeting_booking: "Booked a visit online",
   qualified: "Qualified by sales", meeting_booked: "Meeting booked", meeting_attended: "Meeting attended", meeting_no_show: "Missed the meeting",
   reservation: "Reservation", purchase: "Purchase", lost: "Marked lost", crm_lead: "Added to the CRM", stage_change: "CRM stage changed",
-  whatsapp_in: "WhatsApp message received", whatsapp_out: "WhatsApp message sent", consent: "Consent updated", identify: "Identified on the website", note: "Note",
+  whatsapp_in: "WhatsApp message received", whatsapp_out: "WhatsApp message sent",
+  whatsapp_pricing: "Asked about prices on WhatsApp", whatsapp_meeting_request: "Asked for a visit on WhatsApp", consent: "Consent updated", identify: "Identified on the website", note: "Note",
 };
 
 export const STAGES = ["visitor", "engaged", "lead", "qualified", "meeting_booked", "meeting_attended", "reservation", "purchase", "owner", "lost", "cold"] as const;
@@ -67,6 +68,7 @@ export type Why = { label: string; points: number }[];
 const INTENT: Record<string, number> = {
   payment_plan_view: 18, price_view: 12, unit_view: 8, project_view: 4, brochure_download: 12, video_complete: 6, video_play: 3,
   whatsapp_click: 12, call_click: 14, form_submit: 15, lead: 15, meeting_booking: 25, whatsapp_in: 10, meeting_booked: 25, qualified: 15,
+  whatsapp_pricing: 16, whatsapp_meeting_request: 22,
 };
 
 /**

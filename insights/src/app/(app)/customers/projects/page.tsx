@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { deleteProjectAction, saveProjectAction } from "@/app/actions/customers";
 import { ConfirmButton } from "@/components/confirm-button";
+import { CustomersNav } from "@/components/customers-nav";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
 import { canEdit, canFeature, companyWhere, requireModule } from "@/lib/tenancy";
@@ -37,6 +38,7 @@ export default async function Projects() {
       <PageHeader title="Projects" sub="Customers are linked to the projects they look at, ask about and buy">
         <Link className="btn-ghost" href="/customers">← Customers</Link>
       </PageHeader>
+      <CustomersNav active="/customers/projects" />
       <div className="space-y-3">
         {projects.map((p) => (
           <div key={p.id} className="card">
