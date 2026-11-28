@@ -8,6 +8,8 @@ import { accessWhere, canEdit, canFeature, requireModule } from "@/lib/tenancy";
 import { SUPPORTED } from "@/modules/activation/adapters";
 import { describe, parseRule } from "@/modules/audiences/rules";
 import type { Step } from "@/modules/journeys/journeys";
+import { approvedFor } from "@/modules/personalise/assets";
+import { MESSAGE_LABEL, type MessageStage } from "@/modules/personalise/rules";
 
 export const metadata = { title: "Journey" };
 
@@ -30,6 +32,10 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
   const audOf = (key: string) => auds.find((a) => a.template === `journey:${key}`);
   const exit = audOf("exit");
   const exitDest = (accountId: string) => exit?.destinations.find((d) => d.accountId === accountId);
+  // The library message each step needs, and its approved creatives (for this project and ad account first).
+  const MESSAGE: Record<string, MessageStage> = { awareness: "awareness", features: "features", units: "units", pricing: "pricing", visit: "visit", rebook: "visit", referral: "owner" };
+  const projectOf = (s: Step) => JSON.stringify(s.rule).match(/"projectId":"([^"]+)"/)?.[1] ?? null;
+  const creatives = new Map(await Promise.all(steps.map(async (s) => [s.key, MESSAGE[s.key] ? await approvedFor(v.clientId, MESSAGE[s.key], projectOf(s), j.accountId, 3) : []] as const)));
 
   return (
     <>
@@ -57,12 +63,19 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
                   <div className="text-xs text-muted">people now</div>
                 </div>
               </div>
+              {MESSAGE[s.key] && (
+                <div className="mt-2 text-xs">
+                  {creatives.get(s.key)?.length
+                    ? <>Approved creatives ({MESSAGE_LABEL[MESSAGE[s.key]]}): {creatives.get(s.key)!.map((c) => c.name).join(" · ")}</>
+                    : <span className="text-muted">No approved “{MESSAGE_LABEL[MESSAGE[s.key]]}” creative yet — <Link className="underline" href={`/creatives/library?stage=${MESSAGE[s.key]}`}>tag and approve some</Link>.</span>}
+                </div>
+              )}
               {a && (
                 <div className="mt-2 flex flex-wrap gap-3 text-xs">
                   <Link className="hover:underline" href={`/customers/audiences/${a.id}`}>Audience and members</Link>
                   {a.destinations.map((d) => <span key={d.id} className={d.status === "error" ? "text-bad" : "text-muted"}>{d.platform}: {d.status === "ok" ? `sent ${d.sentCount}` : d.status === "error" ? `⚠ ${d.lastError}` : d.status}</span>)}
                   {a.destinations.filter((d) => d.platform !== "META" && d.externalId).map((d) => <span key={`use-${d.id}`}>In {d.platform === "GOOGLE" ? "Google Ads" : "TikTok Ads Manager"}, target the list “{d.name}” and exclude “{exit?.destinations.find((x) => x.accountId === d.accountId)?.name ?? "the exit list"}”.</span>)}
-                  {meta && activate && <Link className="text-accent hover:underline" href={`/campaigns/new?account=${meta.accountId}&include=${meta.id}${ex ? `&exclude=${ex.id}` : ""}&name=${encodeURIComponent(`${j.name} · ${s.name}`)}`}>Create the ad set for this step →</Link>}
+                  {meta && activate && <Link className="text-accent hover:underline" href={`/campaigns/new?account=${meta.accountId}&include=${meta.id}${ex ? `&exclude=${ex.id}` : ""}${creatives.get(s.key)?.length ? `&assets=${creatives.get(s.key)!.map((c) => c.id).join(",")}` : ""}&name=${encodeURIComponent(`${j.name} · ${s.name}`)}`}>Create the ad set for this step →</Link>}
                 </div>
               )}
             </li>

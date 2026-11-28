@@ -27,5 +27,8 @@ describe("modules the worker imports", () => {
     expect(typeof (await import("@/modules/crm/ingest")).ingestCrm).toBe("function");
     expect(typeof (await import("@/modules/revenue/build")).rebuildAttribution).toBe("function");
     expect(typeof (await import("@/modules/revenue/experiments")).experimentResult).toBe("function");
+    expect(typeof (await import("@/modules/ml/train")).trainWorkspace).toBe("function");
+    expect(typeof (await import("@/modules/ml/score")).scoreWorkspace).toBe("function");
+    expect(typeof (await import("@/modules/personalise/plan")).planWorkspace).toBe("function");
   });
 });

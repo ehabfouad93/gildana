@@ -66,6 +66,7 @@ export const FEATURES = [
   { key: "customers.activate", module: "customers", label: "Sync audiences to ad accounts and activate journeys" },
   { key: "customers.crm", module: "customers", label: "CRM connections, imports and offline conversions" },
   { key: "revenue.experiments", module: "revenue", label: "Create and stop holdout experiments" },
+  { key: "creatives.library", module: "creatives", label: "Creative library: tag and approve creatives" },
   { key: "customers.whatsapp", module: "customers", label: "WhatsApp conversations" },
   { key: "general.sync_breakdowns", module: "general", label: "“Sync breakdowns now” button" },
   { key: "general.ai_chat", module: "general", label: "Ask AI about your numbers" },

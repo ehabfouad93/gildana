@@ -7,6 +7,7 @@ import { CopyButton } from "@/components/copy";
 import { RunAuditButton } from "@/components/rule-forms";
 import { TodoBulk, TodoButtons } from "@/components/todo-row";
 import { db } from "@/lib/db";
+import { followUpStatusAction } from "@/app/actions/personalise";
 import { money } from "@/lib/format";
 import type { SP } from "@/lib/page";
 import { PLATFORM_META } from "@/lib/platforms";
@@ -49,6 +50,7 @@ export default async function Actions({ searchParams }: { searchParams: Promise<
   const base = process.env.APP_URL ?? "";
   const canApply = canEdit(v) && canFeature(v, "actions.apply");
   const byAccount = [...new Set(open.map((a) => a.accountId))];
+  const followUps = tab === "open" ? await db.followUp.findMany({ where: { clientId: v.clientId, status: "open" }, orderBy: { createdAt: "desc" }, take: 30 }) : [];
 
   return (
     <>
@@ -61,6 +63,28 @@ export default async function Actions({ searchParams }: { searchParams: Promise<
           <Link key={k} href={k === "open" ? "/actions" : `/actions?tab=${k}`} className={`-mb-px border-b-2 px-1 pb-2 text-sm ${k === tab ? "border-accent font-semibold" : "border-transparent text-muted hover:text-ink"}`}>{label}</Link>
         ))}
       </div>
+      {followUps.length > 0 && (
+        <div className="card mb-4 text-sm">
+          <h2 className="mb-2 font-semibold">Team follow-ups</h2>
+          <ul className="space-y-2">
+            {followUps.map((f) => (
+              <li key={f.id} className="flex flex-wrap items-start justify-between gap-2 border-b border-line pb-2 last:border-0">
+                <div className="min-w-0">
+                  <div className="font-medium">{f.title}</div>
+                  <div className="whitespace-pre-line text-xs text-muted">{f.detail}</div>
+                  <div className="text-xs">{(f.evidence as { label: string; href: string }[]).map((e) => <Link key={e.href} className="me-3 hover:underline" href={e.href}>{e.label} →</Link>)}<span className="text-muted">{f.source} · {f.createdAt.toISOString().slice(0, 10)}</span></div>
+                </div>
+                {canEdit(v) && (
+                  <div className="flex gap-2">
+                    <form action={followUpStatusAction}><input type="hidden" name="id" value={f.id} /><input type="hidden" name="status" value="done" /><button className="btn-ghost !py-1 text-xs">Done</button></form>
+                    <form action={followUpStatusAction}><input type="hidden" name="id" value={f.id} /><input type="hidden" name="status" value="dismissed" /><button className="text-xs text-muted hover:underline">Dismiss</button></form>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {tab === "open" && (
         <>

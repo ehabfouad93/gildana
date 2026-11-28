@@ -26,10 +26,13 @@ export async function loadDemoCrm(clientId: string, max = 800): Promise<{ people
   const project = await db.project.findFirst({ where: { clientId }, orderBy: { createdAt: "asc" } })
     ?? await db.project.create({ data: { clientId, name: "Nile Heights", slug: "nile-heights", aliases: ["nile heights new cairo"], priceFrom: 3_500_000, priceTo: 12_000_000, currency: "EGP" } });
   const since = new Date(Date.now() - 10 * 86_400_000);
-  const leads = await db.lead.findMany({
+  // Spread over the whole history (not only the newest), so long outcomes like purchases have time to happen.
+  const all = await db.lead.findMany({
     where: { account: { connection: { clientId } }, customerId: { notIn: ["-", "deleted"] }, NOT: { customerId: null }, createdAt: { lt: since } },
-    orderBy: { createdAt: "desc" }, take: max, select: { id: true, customerId: true, createdAt: true },
+    orderBy: { createdAt: "desc" }, select: { id: true, customerId: true, createdAt: true },
   });
+  const step = Math.max(1, Math.floor(all.length / max));
+  const leads = all.filter((_, i) => i % step === 0).slice(0, max);
   const webPlan = new Set((await db.$queryRaw<{ cid: string }[]>`
     SELECT DISTINCT ci."customerId" AS cid FROM "CustomerIdentifier" ci
     JOIN "TrackSession" ts ON ts."siteId" = split_part(ci."visitorKey", ':', 1) AND ts."visitorId" = split_part(ci."visitorKey", ':', 2)

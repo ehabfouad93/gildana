@@ -16,7 +16,7 @@ const KINDS: Opt[] = [
   { value: "event", label: "Did something" }, { value: "visits", label: "Website visits" }, { value: "stage", label: "Funnel stage" },
   { value: "project", label: "Project interest" }, { value: "score", label: "Score" }, { value: "consent", label: "Consent" },
   { value: "contact", label: "Contact details" }, { value: "source", label: "Came from" }, { value: "seen", label: "First / last seen" },
-  { value: "city", label: "City" }, { value: "budget", label: "Budget" }, { value: "audience", label: "Another audience" },
+  { value: "city", label: "City" }, { value: "budget", label: "Budget" }, { value: "audience", label: "Another audience" }, { value: "model", label: "Model probability" },
 ];
 
 function blank(kind: string, x: Props): Cond {
@@ -32,6 +32,7 @@ function blank(kind: string, x: Props): Cond {
     case "seen": return { kind: "seen", field: "last", within: true, days: 30 };
     case "city": return { kind: "city", in: ["Cairo"] };
     case "budget": return { kind: "budget", op: ">=", value: 3_000_000 };
+    case "model": return { kind: "model", target: "purchase", op: ">=", value: 30 };
     default: return { kind: "audience", audienceId: x.audiences[0]?.value ?? "" };
   }
 }
@@ -79,6 +80,7 @@ function CondRow({ c, set, x }: { c: Cond; set: (c: Cond) => void; x: Props }) {
     case "seen": return <><S ro={x.readOnly} v={c.field} opts={[{ value: "first", label: "first seen" }, { value: "last", label: "last seen" }]} on={(field) => set({ ...c, field: field as never })} /><S ro={x.readOnly} v={c.within ? "1" : "0"} opts={[{ value: "1", label: "within" }, { value: "0", label: "more than" }]} on={(w) => set({ ...c, within: w === "1" })} /><N ro={x.readOnly} v={c.days} min={1} on={(days) => set({ ...c, days })} /><span>days ago</span></>;
     case "city": return <input className={sel} value={c.in.join(", ")} disabled={x.readOnly} onChange={(e) => set({ ...c, in: e.target.value.split(",").map((s) => s.trim()).filter(Boolean).length ? e.target.value.split(",").map((s) => s.trim()).filter(Boolean) : [""] })} placeholder="Cairo, Giza" />;
     case "budget": return <><OP ro={x.readOnly} v={c.op} on={(op) => set({ ...c, op })} /><input className="input !w-32 !py-1 text-xs" type="number" value={c.value} disabled={x.readOnly} onChange={(e) => set({ ...c, value: Number(e.target.value) })} /></>;
+    case "model": return <><span>chance to</span><S ro={x.readOnly} v={c.target} opts={[{ value: "purchase", label: "buy" }, { value: "reservation", label: "reserve" }, { value: "meeting_booked", label: "book a meeting" }, { value: "meeting_attended", label: "attend the meeting" }, { value: "qualified", label: "be qualified" }]} on={(target) => set({ ...c, target: target as never })} /><OP ro={x.readOnly} v={c.op} on={(op) => set({ ...c, op })} /><N ro={x.readOnly} v={c.value} max={100} on={(value) => set({ ...c, value })} /><span>%</span></>;
     case "audience": return <><NOT ro={x.readOnly} v={c.not} on={(not) => set({ ...c, not })} yes="in" no="not in" /><S ro={x.readOnly} v={c.audienceId} opts={x.audiences.length ? x.audiences : [{ value: "", label: "no other audiences" }]} on={(audienceId) => set({ ...c, audienceId })} /></>;
   }
 }

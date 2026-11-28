@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shell";
 import { canEdit, canFeature, requireModule } from "@/lib/tenancy";
 import { getCustomer } from "@/modules/customers/query";
 import { STAGE_LABEL, type Stage } from "@/modules/customers/profile";
+import { targetLabel } from "@/modules/ml/train";
 import { db } from "@/lib/db";
 import { timeline } from "@/modules/customers/service";
 
@@ -87,6 +88,17 @@ export default async function Customer360({ params, searchParams }: { params: Pr
             <p className="text-xs text-muted">{c.next.evidence ?? c.next.reason ?? "Calculated nightly from your own history (leads, CRM stages, sales)."}</p>
             {c.next.action && <p className="mt-1 text-xs"><b>Next best action:</b> {c.next.action}</p>}
           </div>
+          {c.models.length > 0 && (
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              {c.models.map((m) => (
+                <div key={m.target} className="rounded-lg border border-line p-3">
+                  <div className="flex items-baseline justify-between"><span className="font-medium">{targetLabel(m.target)}</span><span className="text-lg font-semibold tabular-nums">{Math.round(m.probability * 100)}%</span></div>
+                  <ul className="mt-1 space-y-0.5 text-xs">{m.factors.map((f, i) => <li key={i} className="flex justify-between gap-2"><span>{f.label}</span><span className={`tabular-nums ${f.points > 0 ? "text-good" : "text-bad"}`}>{f.points > 0 ? "+" : ""}{f.points} pts</span></li>)}</ul>
+                  <Link className="text-xs text-muted hover:underline" href="/revenue/models">Model trained on your history →</Link>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

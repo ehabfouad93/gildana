@@ -17,7 +17,7 @@ export function customerWhere(a: Access): Prisma.CustomerWhereInput {
   return { clientId: a.clientId, mergedIntoId: null, ...(a.companyIds ? { companyId: { in: a.companyIds } } : {}) };
 }
 
-export type ListFilters = { q?: string; stage?: string; project?: string; minIntent?: number; source?: string; limit?: number; cursor?: string; sort?: "recent" | "intent" | "value" };
+export type ListFilters = { q?: string; stage?: string; project?: string; minIntent?: number; source?: string; limit?: number; cursor?: string; sort?: "recent" | "intent" | "value" | "purchase" };
 
 /** Phone or email typed in the search box: found by its hash, exactly. Anything else searches names. */
 async function searchIds(a: Access, q: string): Promise<string[] | null> {
@@ -44,7 +44,7 @@ export async function listCustomers(a: Access, f: ListFilters = {}) {
   if (f.project) and.push({ projectIds: { has: f.project } });
   if (f.minIntent) and.push({ intentScore: { gte: f.minIntent } });
   if (f.source) and.push({ identifiers: { some: { source: { contains: f.source, mode: "insensitive" } } } });
-  const orderBy: Prisma.CustomerOrderByWithRelationInput[] = f.sort === "intent" ? [{ intentScore: "desc" }, { lastSeenAt: "desc" }] : f.sort === "value" ? [{ valueScore: "desc" }, { lastSeenAt: "desc" }] : [{ lastSeenAt: "desc" }];
+  const orderBy: Prisma.CustomerOrderByWithRelationInput[] = f.sort === "purchase" ? [{ purchaseProb: { sort: "desc", nulls: "last" } }, { lastSeenAt: "desc" }] : f.sort === "intent" ? [{ intentScore: "desc" }, { lastSeenAt: "desc" }] : f.sort === "value" ? [{ valueScore: "desc" }, { lastSeenAt: "desc" }] : [{ lastSeenAt: "desc" }];
   const rows = await db.customer.findMany({
     where: { AND: and }, orderBy: [...orderBy, { id: "asc" }], take: limit + 1, ...(f.cursor ? { cursor: { id: f.cursor }, skip: 1 } : {}),
     include: { identifiers: { select: { type: true, source: true } } },
@@ -82,7 +82,7 @@ export async function getCustomer(a: Access, id: string) {
   if (!c) return null;
   const full = await db.customer.findFirst({
     where: { id: c.id, ...customerWhere(a) },
-    include: { identifiers: { orderBy: { firstSeenAt: "asc" } }, consents: true },
+    include: { identifiers: { orderBy: { firstSeenAt: "asc" } }, consents: true, scores: { orderBy: { probability: "desc" } } },
   });
   if (!full) return null;
   const links = await db.identityLink.findMany({ where: { clientId: a.clientId, OR: [{ customerId: full.id }, { otherCustomerId: full.id }] }, orderBy: { createdAt: "desc" }, take: 200 });
@@ -108,6 +108,7 @@ export async function getCustomer(a: Access, id: string) {
       otherId: l.customerId === full.id ? l.otherCustomerId : l.customerId, survivor: l.customerId === full.id,
     })),
     consent: consentSummary(full.consents),
+    models: full.scores.map((sc) => ({ target: sc.target, probability: sc.probability, factors: sc.factors as { label: string; points: number }[], modelId: sc.modelId, scoredAt: sc.scoredAt })),
     next: {
       step: full.nextStep || null, probability: full.nextProb, days: full.nextDays, action: full.nextAction || null,
       evidence: ((full.nextWhy as { evidence?: string } | null)?.evidence) ?? null, reason: ((full.nextWhy as { reason?: string } | null)?.reason) ?? null,

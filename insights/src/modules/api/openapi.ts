@@ -99,6 +99,14 @@ export function openApi(baseUrl: string) {
         post: { summary: "Start a holdout experiment on a synced audience", tags: ["Revenue"], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Experiment" } } } }, responses: { 201: okJson("Experiment"), 409: err } },
       },
       "/experiments/{id}": { get: { summary: "One experiment and its result", tags: ["Revenue"], parameters: [idParam], responses: { 200: okJson("Experiment"), 404: err } } },
+      "/ml/models": { get: { summary: "Outcome models: version, in use or not (and why), validation on recent history they never saw", tags: ["Models"], responses: { 200: okJson("{ items }") } } },
+      "/copilot/ask": {
+        post: {
+          summary: "Ask the marketing copilot — answered only from this workspace's data, with in-app evidence links and suggested to-dos", tags: ["Copilot"],
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["question"], properties: { question: { type: "string" }, days: { type: "string", enum: ["7", "14", "30", "90"] }, company_id: { type: "string" }, history: { type: "array", items: { type: "object", properties: { role: { type: "string" }, text: { type: "string" } } } } } } } } },
+          responses: { 200: okJson("{ text, by, suggestions }"), 422: err },
+        },
+      },
       "/events/batch": { post: { summary: "Record up to 500 events", tags: ["Events"], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Batch" } } } }, responses: { 200: okJson("{ accepted, duplicates, failed: [{ index, error }] }"), 400: err } } },
     },
   };

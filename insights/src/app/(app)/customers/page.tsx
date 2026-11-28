@@ -19,7 +19,7 @@ export default async function Customers({ searchParams }: { searchParams: Promis
   const a = { clientId: v.clientId, companyIds: v.access ? v.companyIds : null, pii: canFeature(v, "customers.pii") };
   const [counts, page, projects, unresolved] = await Promise.all([
     countCustomers(a),
-    listCustomers(a, { q: sp.q, stage: sp.stage, project: sp.project, minIntent: Number(sp.intent) || undefined, sort: (sp.sort as "intent" | "value") || "recent", cursor: sp.cursor, limit: 50 }),
+    listCustomers(a, { q: sp.q, stage: sp.stage, project: sp.project, minIntent: Number(sp.intent) || undefined, sort: (sp.sort as "intent" | "value" | "purchase") || "recent", cursor: sp.cursor, limit: 50 }),
     db.project.findMany({ where: { clientId: v.clientId }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     db.lead.count({ where: { customerId: null, account: { connection: { clientId: v.clientId } } } }),
   ]);
@@ -62,7 +62,7 @@ export default async function Customers({ searchParams }: { searchParams: Promis
         </label>
         <label><span className="mb-1 block text-xs text-muted">Intent at least</span><input className="input w-24" name="intent" type="number" min={0} max={100} defaultValue={sp.intent} /></label>
         <label><span className="mb-1 block text-xs text-muted">Sort</span>
-          <select className="input" name="sort" defaultValue={sp.sort ?? "recent"}><option value="recent">Last seen</option><option value="intent">Purchase intent</option><option value="value">Value</option></select>
+          <select className="input" name="sort" defaultValue={sp.sort ?? "recent"}><option value="recent">Last seen</option><option value="intent">Purchase intent</option><option value="value">Value</option><option value="purchase">Most likely to buy (model)</option></select>
         </label>
         <button className="btn">Filter</button>
       </form>

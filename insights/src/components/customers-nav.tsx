@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 const TABS = [
-  { href: "/customers", label: "People" }, { href: "/customers/audiences", label: "Audiences" }, { href: "/customers/journeys", label: "Journeys" }, { href: "/customers/whatsapp", label: "WhatsApp" },
+  { href: "/customers", label: "People" }, { href: "/customers/next-actions", label: "Next actions" }, { href: "/customers/audiences", label: "Audiences" }, { href: "/customers/journeys", label: "Journeys" }, { href: "/customers/whatsapp", label: "WhatsApp" },
   { href: "/customers/crm", label: "CRM & conversions" }, { href: "/customers/import", label: "Import" }, { href: "/customers/review", label: "Identity review" }, { href: "/customers/projects", label: "Projects" },
 ];
 

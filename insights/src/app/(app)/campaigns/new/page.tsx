@@ -46,6 +46,9 @@ export default async function NewCampaign({ searchParams }: { searchParams: Prom
       initial = inc[0].accountId;
       prefill = { ...(prefill ?? {}), name: typeof sp.name === "string" ? sp.name.slice(0, 120) : `${inc[0].audience.name} — retargeting`, groups: [inc.map(item)], exclusions: exc.map(item), advantageAudience: false } as typeof prefill;
       fromName = inc[0].audience.name;
+      // Approved creatives from the library (journey step), reused as they are.
+      const assets = destIds("assets").length ? await db.contentAsset.findMany({ where: { id: { in: destIds("assets") }, clientId: v.clientId, status: "approved", accountId: inc[0].accountId, creativeExternalId: { not: "" } } }) : [];
+      if (assets.length) prefill = { ...prefill, ads: assets.map((x, i) => ({ name: x.name || `Ad ${i + 1}`, source: "copy" as const, creativeId: x.creativeExternalId })) } as typeof prefill;
     }
   }
   const ads = await db.ad.findMany({

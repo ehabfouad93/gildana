@@ -46,7 +46,7 @@ export const listQuery = z.object({
   stage: z.enum(STAGES).optional(),
   project: z.string().optional().describe("Project id."),
   min_intent: z.coerce.number().int().min(0).max(100).optional(),
-  sort: z.enum(["recent", "intent", "value"]).optional(),
+  sort: z.enum(["recent", "intent", "value", "purchase"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
   cursor: z.string().optional(),
 });

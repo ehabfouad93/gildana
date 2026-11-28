@@ -134,6 +134,13 @@ API: `GET/POST /audiences`, `GET/PATCH /audiences/{id}`, `POST /audiences/{id}/e
 
 API: `GET /analytics/revenue?model=&by=&from=&to=`, `GET /analytics/funnel`, `GET/POST /experiments`, `GET /experiments/{id}`.
 
+## Prediction models, personalisation, copilot
+
+- **Models** (`src/modules/ml`, Revenue → Prediction models): one model per outcome — qualified, books a meeting, attends, reserves (from the previous stage) and buys within 90 days (from any open stage) — trained nightly in the worker on the workspace's own history. 25 signals per person, each computed only from what happened before the snapshot (no leakage); gradient-boosted trees in TypeScript (no extra service), time split (older 80 % train, newest 20 % check), Platt calibration, AUC / log-loss / Brier / deciles / calibration table. A model is put in use only with ≥ 50 people who reached the outcome, ≥ 15 of each kind in the recent check, AUC ≥ 0.6 and better than the Phase-2 stage estimate; otherwise the page says why. Each person's score lists the signals that moved it (tree-path contributions, in percentage points). Scores show on Customer 360, sort the customer list ("most likely to buy"), and are an audience condition.
+- **Creative library** (Creatives → Creative library): imported from running ads, tagged by funnel message (awareness, features, units, payment plans, visit, re-engagement, owners — guessed from copy and ad set, editable), project, language and unit type, with 90-day spend, leads and CRM outcomes. Only approved creatives are used.
+- **Next best actions** (Customers → Next actions): one action per person — answer WhatsApp, call now (high model chance / intent / visit request), re-book, remind, follow up after the visit, contract, referral, the right ad message, wait (contacted in the last 2 days) or leave alone (lost / no consent) — with reasons. Ad messages become self-updating audiences in one click; sales actions go to the team's to-do list (To-do → Team follow-ups). Journey steps list the approved creatives for their message and pre-fill them into the campaign wizard.
+- **Copilot** (Ask AI): the ads data plus CRM outcomes and attribution, audiences, experiments, WhatsApp, models and the people most likely to buy (ids only — no names, phones or emails go to the AI). Answers link to the pages with the numbers, separate attributed from measured incremental, and can suggest to-dos that are added with one click. `POST /api/v1/copilot/ask`, `GET /api/v1/ml/models`.
+
 ## SEO and GEO
 
 Crawls and audits are queued from the site pages and run in the worker. The crawler respects robots.txt, follows the sitemap and internal links, and records per-page facts and issues. Optional:

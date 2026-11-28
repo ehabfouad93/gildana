@@ -49,6 +49,7 @@ export default async function Revenue({ searchParams }: { searchParams: Promise<
         <span className="text-muted">Model:</span>
         {MODELS.map((m) => <Link key={m} href={link({ model: m })} className={`pill border ${m === model ? "border-accent text-accent" : "border-line"}`}>{MODEL_LABEL[m]}</Link>)}
         <span className="ms-auto flex gap-2">
+          <Link className="btn-ghost" href="/revenue/models">Prediction models</Link>
           <Link className="btn-ghost" href="/revenue/experiments">Incrementality experiments{running ? ` (${running} running)` : ""}</Link>
           {canEdit(c.viewer) && <form action={rebuildAttributionAction}><button className="btn-ghost">Recalculate</button></form>}
         </span>

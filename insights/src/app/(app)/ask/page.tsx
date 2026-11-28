@@ -20,10 +20,10 @@ export default async function Ask() {
   const on = claudeEnabled() || openaiEnabled();
   return (
     <>
-      <PageHeader title="Ask AI" sub="Questions about your own numbers, answered from your data" />
+      <PageHeader title="Ask AI" sub="Your marketing copilot: ads, CRM outcomes, audiences, experiments and WhatsApp — answered from your data, with links to the evidence" />
       {on ? (
         <AskChat companies={companies} defaultDays={["7", "14", "30", "90"].includes(String(client.defaultDays)) ? String(client.defaultDays) : "30"}
-          examples={["Why did my cost per lead change compared with the period before?", "Which campaigns should I give more budget, and which should I stop?", "Which ads are tired and what should replace them?", "ما هي أفضل الحملات أداءً ولماذا؟"]} />
+          examples={["Which audiences generated the most sales?", "Which campaigns generated qualified leads?", "Which customers are most likely to purchase?", "Which projects have the highest conversion rates?", "Why did CPL increase?", "Where are customers dropping out of the funnel?", "What should we do next?", "ما هي أفضل الحملات أداءً ولماذا؟"]} />
       ) : (
         <div className="card text-sm">No AI is connected yet. {v.isAdmin ? <>Add a Claude or OpenAI API key in <a className="text-accent underline" href="/admin/platforms">Admin → Platforms</a>.</> : "Ask Gildana to connect Claude or OpenAI."}</div>
       )}

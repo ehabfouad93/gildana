@@ -67,6 +67,10 @@ function condSql(c: Cond, x: Ctx): Prisma.Sql {
     }
     case "city": return Prisma.sql`lower(c.city) = ANY(${c.in.map((s) => s.toLowerCase())})`;
     case "budget": return c.op === ">=" ? Prisma.sql`c.budget >= ${c.value}` : Prisma.sql`c.budget <= ${c.value}`;
+    case "model": {
+      const v = Prisma.sql`(SELECT s.probability * 100 FROM "CustomerScore" s WHERE s."customerId" = c.id AND s.target = ${c.target})`;
+      return c.op === ">=" ? Prisma.sql`${v} >= ${c.value}` : Prisma.sql`${v} <= ${c.value}`;
+    }
     case "audience":
       return not(Prisma.sql`EXISTS (SELECT 1 FROM "AudienceMember" m WHERE m."audienceId" = ${c.audienceId} AND m."customerId" = c.id AND m."leftAt" IS NULL)`, c.not);
   }

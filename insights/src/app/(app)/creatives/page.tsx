@@ -31,6 +31,7 @@ export default async function Creatives({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title="Creatives" sub={`${ads.length} ads with delivery · ${range.from} → ${range.to}`}>
+        <Link className="btn-ghost" href="/creatives/library">Creative library</Link>
         <Filters t={t} entity={c.entityPick} tags={c.tags} freshness={c.freshness} accounts={c.accounts} companies={c.companies} companyId={c.companyId} platform={c.platform} range={range} days={c.one("days")} />
       </PageHeader>
       <div className="mb-4 flex gap-4 border-b border-line">

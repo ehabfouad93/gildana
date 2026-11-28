@@ -14,6 +14,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     conversionProbability: c.next.probability != null
       ? { nextStep: c.next.step, probability: c.next.probability, typicalDays: c.next.days, evidence: c.next.evidence, nextBestAction: c.next.action }
       : { nextStep: c.next.step, probability: null, reason: c.next.reason ?? "Not calculated yet (runs nightly).", nextBestAction: c.next.action },
-    method: { scores: "rules-v1", prediction: "transitions-v1 (own history, 30-day window, ≥30 people per cell)" },
+    models: c.models.map((m) => ({ outcome: m.target, probability: m.probability, factors: m.factors, modelId: m.modelId, scoredAt: m.scoredAt })),
+    method: { scores: "rules-v1", models: "gradient-boosted trees per outcome (GET /ml/models)", prediction: "transitions-v1 (own history, 30-day window, ≥30 people per cell)" },
   });
 }

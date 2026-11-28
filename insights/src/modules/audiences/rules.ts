@@ -29,6 +29,8 @@ export const condSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("city"), in: z.array(z.string().min(1).max(80)).min(1) }),
   z.object({ kind: z.literal("budget"), op, value: num.min(0) }),
   z.object({ kind: z.literal("audience"), audienceId: z.string().min(1), not: z.boolean().optional() }),
+  /** A trained model's probability (only people the model scores; see Revenue → Models). */
+  z.object({ kind: z.literal("model"), target: z.enum(["qualified", "meeting_booked", "meeting_attended", "reservation", "purchase"]), op, value: num.min(0).max(100) }),
 ]);
 export type Cond = z.infer<typeof condSchema>;
 export type Group = { op: "and" | "or"; items: (Group | Cond)[]; not?: boolean };
@@ -77,8 +79,11 @@ export function describeCond(c: Cond, n: Names): string {
     case "city": return `City is ${c.in.join(" or ")}`;
     case "budget": return `Budget ${c.op === ">=" ? "at least" : "at most"} ${c.value.toLocaleString()}`;
     case "audience": return `${c.not ? "Not in" : "In"} audience “${n.audiences[c.audienceId] ?? "deleted"}”`;
+    case "model": return `Model: chance to ${MODEL_WORD[c.target]} ${c.op === ">=" ? "at least" : "at most"} ${c.value}%`;
   }
 }
+
+const MODEL_WORD: Record<string, string> = { qualified: "be qualified", meeting_booked: "book a meeting", meeting_attended: "attend the meeting", reservation: "reserve", purchase: "buy" };
 
 export function describe(g: Group, n: Names): string {
   const parts = g.items.map((x) => (isGroup(x) ? (x.not ? `NOT (${describe({ ...x, not: false }, n)})` : `(${describe(x, n)})`) : describeCond(x, n)));
@@ -93,6 +98,8 @@ export type Facts = {
   city: string; budget: number | null; hasPhone: boolean; hasEmail: boolean; sources: string[];
   firstSeenAt: Date; lastSeenAt: Date; consent: Record<string, string>;
   events: { type: string; at: Date; projectId?: string | null }[]; visits: Date[]; audiences: string[];
+  /** Model probabilities 0–1 by target (absent = not scored). */
+  models?: Record<string, number>;
 };
 
 const DAY = 86_400_000;
@@ -127,6 +134,7 @@ export function matchCond(c: Cond, f: Facts, now = new Date()): boolean {
     case "city": return c.in.map((x) => x.toLowerCase()).includes(f.city.toLowerCase());
     case "budget": return f.budget != null && (c.op === ">=" ? f.budget >= c.value : f.budget <= c.value);
     case "audience": return f.audiences.includes(c.audienceId) !== !!c.not;
+    case "model": { const v = f.models?.[c.target]; return v != null && (c.op === ">=" ? v * 100 >= c.value : v * 100 <= c.value); }
   }
 }
 

@@ -119,6 +119,9 @@ model Client {
   conversions ConversionSetting[]
   predictions PredictionModel[]
   experiments Experiment[]
+  mlModels    MlModel[]
+  assets      ContentAsset[]
+  followUps   FollowUp[]
 }
 
 model Company {
@@ -1066,17 +1069,20 @@ model Customer {
   updatedAt      DateTime @updatedAt
 
   /// Next-step prediction (src/modules/predict): most likely next stage, its probability and the evidence.
-  nextStep   String @default("")
-  nextProb   Float?
-  nextDays   Int?
-  nextWhy    Json?
-  nextAction String @default("")
+  nextStep     String @default("")
+  nextProb     Float?
+  nextDays     Int?
+  nextWhy      Json?
+  nextAction   String @default("")
+  /// Probability of buying (active purchase model), for sorting and audiences.
+  purchaseProb Float?
 
   identifiers CustomerIdentifier[]
   events      CustomerEvent[]
   consents    ConsentRecord[]
   audiences   AudienceMember[]
   journeys    JourneyEnrollment[]
+  scores      CustomerScore[]
 
   @@index([clientId, mergedIntoId, lastSeenAt])
   @@index([scopeId])
@@ -1507,4 +1513,101 @@ model Experiment {
 
   @@index([clientId])
   @@index([audienceId, status])
+}
+
+// ───────────────────────── Models, personalisation, follow-ups (Phase 4) ─────────────────────────
+
+/// A trained model (gradient-boosted trees) for one outcome in one workspace, with its validation.
+model MlModel {
+  id          String   @id @default(cuid())
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// qualified | meeting_booked | meeting_attended | reservation | purchase
+  target      String
+  version     Int
+  /// candidate (trained, not good enough) | active (in use) | retired
+  status      String
+  /// Why it is or isn't in use, in words.
+  decision    String   @default("")
+  trainedAt   DateTime @default(now())
+  examples    Int
+  positives   Int
+  features    String[]
+  model       Json
+  calibration Json
+  /// { auc, baselineAuc, logLoss, brier, deciles, calibration, importance, validationFrom }
+  metrics     Json
+
+  @@index([clientId, target, status])
+}
+
+/// Each live customer's probability per outcome from the active model, with its top reasons.
+model CustomerScore {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  target      String
+  probability Float
+  modelId     String
+  /// [{ label, points }] — percentage points each factor adds or removes
+  factors     Json
+  scoredAt    DateTime @default(now())
+
+  @@unique([customerId, target])
+  @@index([target, probability])
+}
+
+/// A creative in the library: tagged by project, funnel stage, unit type and language, approved before use.
+model ContentAsset {
+  id                 String    @id @default(cuid())
+  clientId           String
+  client             Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  companyId          String?
+  projectId          String?
+  /// awareness | features | units | pricing | visit | reengage | owner
+  stage              String
+  unitType           String    @default("")
+  language           String    @default("")
+  format             String    @default("image")
+  platform           Platform  @default(META)
+  accountId          String?
+  /// The platform's creative id (reused as-is when launching).
+  creativeExternalId String    @default("")
+  adId               String?
+  name               String
+  headline           String    @default("")
+  body               String    @default("")
+  cta                String    @default("")
+  thumbnail          String    @default("")
+  /// draft | approved | rejected
+  status             String    @default("draft")
+  notes              String    @default("")
+  reviewedById       String?
+  reviewedAt         DateTime?
+  createdAt          DateTime  @default(now())
+
+  @@unique([clientId, creativeExternalId])
+  @@index([clientId, stage, status])
+}
+
+/// A follow-up for the team (call these people, re-book, referral offer) from next-best-actions or the copilot.
+model FollowUp {
+  id          String    @id @default(cuid())
+  clientId    String
+  client      Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  kind        String
+  title       String
+  detail      String    @default("")
+  customerIds String[]  @default([])
+  /// Where the numbers come from: [{ label, href }]
+  evidence    Json      @default("[]")
+  source      String    @default("next-actions")
+  /// open | done | dismissed
+  status      String    @default("open")
+  createdById String?
+  createdAt   DateTime  @default(now())
+  decidedById String?
+  decidedAt   DateTime?
+
+  @@index([clientId, status])
 }

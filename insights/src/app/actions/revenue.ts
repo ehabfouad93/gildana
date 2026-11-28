@@ -8,6 +8,8 @@ import { syncDestination } from "@/modules/activation/sync";
 import { isDemoClient, loadDemoWhatsApp } from "@/modules/crm/demo";
 import { rebuildAttribution } from "@/modules/revenue/build";
 import { METRICS } from "@/modules/revenue/experiments";
+import { trainWorkspace } from "@/modules/ml/train";
+import { forgetModels, scoreWorkspace } from "@/modules/ml/score";
 
 async function log(clientId: string, userId: string, action: string, target: string, detail: Record<string, unknown> = {}) {
   await db.auditLog.create({ data: { clientId, userId, action, target, detail: JSON.parse(JSON.stringify(detail)) } });
@@ -52,4 +54,15 @@ export async function loadDemoWhatsAppAction() {
   if (!canEdit(v) || !(await isDemoClient(v.clientId))) throw new Error("Demo workspaces only.");
   await loadDemoWhatsApp(v.clientId);
   revalidatePath("/customers/whatsapp");
+}
+
+/** Retrains every outcome model now (it also runs nightly) and rescores everyone. */
+export async function retrainModelsAction() {
+  const v = await requireModule("revenue");
+  if (!canEdit(v)) throw new Error("Read-only.");
+  await trainWorkspace(v.clientId);
+  forgetModels(v.clientId);
+  await scoreWorkspace(v.clientId);
+  await log(v.clientId, v.id, "ml.retrain", v.clientId);
+  revalidatePath("/revenue/models");
 }

@@ -4,6 +4,7 @@ import { decrypt } from "@/lib/crypto";
 import { identify, scopeOf } from "@/modules/identity/service";
 import { ID_LABEL, idHash, strength, type IdType } from "@/modules/identity/rules";
 import { predict, signalCounts, type Cell } from "@/modules/predict/model";
+import { scoreCustomer } from "@/modules/ml/score";
 import { EVENT_LABEL, identityScore, intentScore, isKeyWebEvent, leadContact, matchProjects, parseBudget, stageOf, valueScore, type Ev, type ProjectRef } from "./profile";
 
 /** Worker-safe customer services: profile refresh, lead resolution, website hooks, timeline. */
@@ -106,6 +107,8 @@ export async function refreshCustomer(customerId: string) {
       firstTouch: touch(touches[0]) ?? undefined, lastTouch: touch(touches.at(-1)) ?? undefined, lastSeenAt: new Date(last),
     },
   });
+  // Model probabilities follow the profile (only when the workspace has models in use).
+  await scoreCustomer(c.clientId, c.id).catch(() => {});
 }
 
 /**
@@ -246,7 +249,7 @@ export async function timeline(customerId: string, limit = 300): Promise<Timelin
 export async function customerFacts(customerId: string) {
   const c = await db.customer.findUniqueOrThrow({
     where: { id: customerId },
-    include: { identifiers: { select: { source: true } }, events: { select: { type: true, occurredAt: true, projectId: true } }, consents: true, audiences: { where: { leftAt: null }, select: { audienceId: true } } },
+    include: { identifiers: { select: { source: true } }, events: { select: { type: true, occurredAt: true, projectId: true } }, consents: true, audiences: { where: { leftAt: null }, select: { audienceId: true } }, scores: { select: { target: true, probability: true } } },
   });
   const web = await webActivity(c.id, 3650);
   const consent = Object.fromEntries(Object.entries(consentSummary(c.consents)).map(([k, v]) => [k, v.status]));
@@ -256,6 +259,7 @@ export async function customerFacts(customerId: string) {
     firstSeenAt: c.firstSeenAt, lastSeenAt: c.lastSeenAt, consent,
     events: [...c.events.map((e) => ({ type: e.type, at: e.occurredAt, projectId: e.projectId })), ...web.events.map((e) => ({ type: e.type, at: e.occurredAt, projectId: null as string | null, project: String(e.props?.project ?? "") }))],
     visits: web.sessions.map((s) => s.startedAt), audiences: c.audiences.map((a) => a.audienceId),
+    models: Object.fromEntries(c.scores.map((s) => [s.target, s.probability])),
   };
 }
 
