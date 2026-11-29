@@ -31,12 +31,12 @@ function social_channel_label(string $ch): string
 /* ───────────────────────── Graph ───────────────────────── */
 
 /** A Graph call with a JSON body (the Send API and comment actions). Returns ['ok','http','json','error','code']. */
-function social_graph(string $method, string $path, array $body, string $token): array
+function social_graph(string $method, string $path, array $body, string $token, int $timeout = 20): array
 {
     $url = wa_graph_base() . '/' . ltrim($path, '/');
     $url .= (str_contains($url, '?') ? '&' : '?') . 'access_token=' . rawurlencode($token);
     $ch = curl_init($url);
-    $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_CUSTOMREQUEST => $method];
+    $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_CUSTOMREQUEST => $method];
     if ($method !== 'GET' && $method !== 'DELETE') {
         $opts[CURLOPT_POSTFIELDS] = json_encode($body, JSON_UNESCAPED_UNICODE);
         $opts[CURLOPT_HTTPHEADER] = ['Content-Type: application/json'];

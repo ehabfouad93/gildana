@@ -65,8 +65,11 @@ function social_ig_check(array $page): array
 
     // 3. Can messages be read?
     if ((int) $page['ig_msg_on']) {
-        $r = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => 'instagram', 'limit' => 5, 'fields' => 'id,updated_time'], $tok);
-        if ($r['ok']) {
+        $r = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => 'instagram', 'limit' => 3, 'fields' => 'id,updated_time'], $tok, 60);
+        if (!$r['ok'] && (int) ($r['http'] ?? 0) === 0) {
+            // A timeout is Meta being slow on a big inbox, not a refusal.
+            $add(null, 'Meta lets Revenect read Instagram messages', 'Meta took more than a minute to answer (an inbox with many conversations is slow on Meta\'s side). Revenect asks for a few at a time in the background; press Check again in a minute.');
+        } elseif ($r['ok']) {
             $n = count((array) ($r['json']['data'] ?? []));
             $add(true, 'Meta lets Revenect read Instagram messages', $n ? $n . ' recent conversation' . ($n === 1 ? '' : 's') . ' found.' : 'No conversations returned yet — send a test DM to @' . ($ig['username'] ?? '') . ' from another account.');
         } else {

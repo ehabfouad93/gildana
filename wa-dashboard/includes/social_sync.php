@@ -43,11 +43,14 @@ function social_sync_page(array $page, int $sinceTs = 0): array
         if (!(int) ($page[$flag] ?? 0) || !client_has_channel($client, $platform)) continue;
         if ($platform === 'instagram' && empty($page['ig_user_id'])) continue;
         $own = $platform === 'instagram' ? (string) $page['ig_user_id'] : (string) $page['page_id'];
-        $r = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => $platform, 'limit' => 25,
-                 'fields' => 'updated_time,participants,messages.limit(20){id,message,from,to,created_time,attachments{mime_type,name,image_data,video_data,file_url}}'], $tok);
-        // Instagram refuses some attachment fields Messenger accepts: ask again for the plain messages.
-        if (!$r['ok']) $r = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => $platform, 'limit' => 25,
-                 'fields' => 'updated_time,messages.limit(20){id,message,from,to,created_time}'], $tok);
+        if ($platform === 'instagram') {
+            $r = social_ig_conversations($page, $tok, $floor);
+        } else {
+            $r = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => $platform, 'limit' => 25,
+                     'fields' => 'updated_time,participants,messages.limit(20){id,message,from,to,created_time,attachments{mime_type,name,image_data,video_data,file_url}}'], $tok);
+            if (!$r['ok']) $r = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => $platform, 'limit' => 25,
+                     'fields' => 'updated_time,messages.limit(20){id,message,from,to,created_time}'], $tok);
+        }
         $err($r);
         social_sync_note($page, $platform, $r);
         foreach ((array) ($r['json']['data'] ?? []) as $conv) {
@@ -116,6 +119,40 @@ function social_sync_page(array $page, int $sinceTs = 0): array
 
     db_run("UPDATE meta_pages SET social_synced_at=NOW() WHERE id=?", [(int) $page['id']]);
     return $out;
+}
+
+/** Meta's "ask for less" refusal (code 1, sometimes with a subcode), which a smaller request fixes. */
+function social_too_much(array $r): bool
+{
+    return !$r['ok'] && (stripos((string) $r['error'], 'reduce the amount of data') !== false || str_starts_with((string) ($r['code'] ?? ''), '1/') || ($r['code'] ?? '') === '1');
+}
+
+/**
+ * Instagram conversations, the way Instagram can answer: Meta refuses (or times out on) the list of
+ * conversations with every message inside it, which Messenger accepts. So: first only which
+ * conversations changed — a few at a time, with time to answer — then each one's latest messages.
+ * Returns the same shape as one combined call: ['ok','error','code','json' => ['data' => [...]]].
+ */
+function social_ig_conversations(array $page, string $tok, int $floor): array
+{
+    $list = null;
+    foreach ([10, 5, 2] as $lim) {
+        $list = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => 'instagram', 'limit' => $lim, 'fields' => 'id,updated_time'], $tok, 60);
+        if ($list['ok'] || !social_too_much($list)) break;
+    }
+    if (!$list['ok']) return $list;
+    $convs = [];
+    foreach ((array) ($list['json']['data'] ?? []) as $c) {
+        if (strtotime((string) ($c['updated_time'] ?? '')) < $floor || empty($c['id'])) continue;
+        $one = null;
+        foreach (['messages.limit(10){id,message,from,to,created_time,attachments}', 'messages.limit(10){id,message,from,to,created_time}', 'messages.limit(4){id,message,from,to,created_time}'] as $f) {
+            $one = social_graph('GET', (string) $c['id'], ['fields' => $f], $tok, 45);
+            if ($one['ok']) break;
+        }
+        if (!$one['ok']) { if (!$convs) return $one; continue; }   // keep what came; report only when nothing did
+        $convs[] = ['id' => $c['id'], 'updated_time' => $c['updated_time'], 'messages' => (array) ($one['json']['messages'] ?? [])];
+    }
+    return ['ok' => true, 'error' => '', 'code' => '', 'http' => 200, 'json' => ['data' => $convs]];
 }
 
 /** The last fetch's refusal for one kind (instagram / ig_comments / messenger), shown on the Facebook & Instagram page. */
