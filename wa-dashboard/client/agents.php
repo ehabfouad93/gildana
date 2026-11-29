@@ -64,7 +64,7 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
 <div class="alert info" style="font-size:12.5px">
   An AI Chat Agent answers customers who <strong>message your number</strong> — and visitors on <strong>your website</strong> (Website chat) — it chats like a human using only the
   <strong>knowledge you give it</strong>, pursues your goals, and captures details. No lead scoring.
-  <?php if (!($CLIENT['ai_provider'] ?? '')): ?> Add your AI key in <a href="settings.php#ai">Settings</a> first.<?php endif; ?>
+  <?php if (!($CLIENT['ai_provider'] ?? '')): ?> Add your AI key in <a href="settings.php?s=ai#ai">Settings</a> first.<?php endif; ?>
 </div>
 
 <div class="card card-flush">

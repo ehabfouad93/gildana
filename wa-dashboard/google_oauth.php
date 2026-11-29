@@ -31,12 +31,12 @@ function google_done(string $title, string $message, string $back, bool $ok): vo
     exit;
 }
 
-$back = 'client/settings.php#google';
+$back = 'client/settings.php?s=google#google';
 if ($row && !empty($row['return_to'])) $back = (string) $row['return_to'];
 
 if (!$row) {
     google_done('Connection expired', 'That sign-in link has already been used or is over an hour old. '
-        . 'Start again from the dashboard.', 'client/settings.php#google', false);
+        . 'Start again from the dashboard.', 'client/settings.php?s=google#google', false);
 }
 
 // The user declined, or Google refused before we ever saw a code.

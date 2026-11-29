@@ -689,7 +689,7 @@ client_header('Edit · ' . $flow['name'], 'automations', $CLIENT);
       <?php if (!google_connected($gClient)): ?>
         <div class="alert info" style="font-size:12.5px">
           To read leads from a spreadsheet, connect your Google account first —
-          <a href="settings.php#google">Settings → Google Sheets</a>. It takes one click.
+          <a href="settings.php?s=google#google">Settings → Google Sheets</a>. It takes one click.
         </div>
       <?php else: ?>
         <div class="grid3">

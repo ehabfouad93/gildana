@@ -55,7 +55,9 @@ if (empty($res['ok'])) {
 }
 if ($back !== 'meta_leads.php') {
     // Straight back to the next step: choosing what arrives (one click turns it all on).
-    flash('Facebook connected — ' . (int) $res['pages'] . ' Page' . ((int) $res['pages'] === 1 ? '' : 's') . ' found. Now choose what arrives in Revenect.');
+    // One Page and none in use yet: nothing to choose, so social.php switches it on straight away.
+    if ((int) $res['pages'] === 1) $_SESSION['social_auto'] = 1;
+    flash('Facebook connected — ' . (int) $res['pages'] . ' Page' . ((int) $res['pages'] === 1 ? '' : 's') . ' found.' . ((int) $res['pages'] === 1 ? '' : ' Now pick the Page to use.'));
     redirect('client/social.php');
 }
 meta_done('Facebook connected', (int) $res['pages'] . ' Page' . ((int) $res['pages'] === 1 ? '' : 's')

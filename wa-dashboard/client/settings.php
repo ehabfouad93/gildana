@@ -57,7 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_POST['a
     verify_csrf();
     $a = (string) $_POST['action'];
     $ajax = in_array($a, ['nw_connect', 'nw_qr', 'nw_status', 'nw_pair', 'nw_logout', 'nw_resync'], true);
-    $fail = function (string $e) use ($ajax) { if ($ajax) json_out(['ok' => false, 'error' => $e]); flash($e, 'error'); redirect('settings.php#numbers'); };
+    $fail = function (string $e) use ($ajax) { if ($ajax) json_out(['ok' => false, 'error' => $e]); flash($e, 'error'); redirect('settings.php?s=whatsapp#numbers'); };
     if (!is_client_admin()) $fail('Only an Admin of the account can change its WhatsApp numbers.');
     $fresh = db_row("SELECT * FROM clients WHERE id=?", [$cid]) ?: [];
     if ($a === 'nw_add_cloud' || $a === 'nw_add_phone') {
@@ -93,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_POST['a
                   ? ' In that Meta app, set the WhatsApp webhook to ' . app_base_url() . '/webhook.php with the same verify token as your main number, and subscribe to "messages" — otherwise replies and button taps from this number do not arrive.'
                   : ' Its replies arrive through the same webhook as your main number.')
               . ($sub['ok'] ? '' : ' Could not connect its WhatsApp Business Account to the app (' . $sub['error'] . ') — add the account ID under "Meta details" and press "Check replies".'));
-        redirect('settings.php#numbers');
+        redirect('settings.php?s=whatsapp#numbers');
     }
     if ($a === 'nw_history') {
         // Bring in a linked phone's past chats again (they also come in by themselves when it links).
@@ -104,7 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_POST['a
         if (!$l['ready']) $fail('Link the phone first.');
         pw_history_start(wa_line_client($fresh, $ln) ?? $fresh, $ln);
         flash('Bringing in the past chats of ' . $l['label'] . ' — they appear in the Inbox over the next minutes.');
-        redirect('settings.php#numbers');
+        redirect('settings.php?s=whatsapp#numbers');
     }
     $n = wa_number((int) ($_POST['number'] ?? 0), $cid);
     if (!$n || !(int) $n['active']) $fail('That number is not on this account.');
@@ -128,7 +128,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_POST['a
         $sub = wa_waba_subscribe(wa_line_client($fresh, 'n' . $n['id']) ?? $fresh);
         if (!$sub['ok']) flash('Saved, but its WhatsApp Business Account could not be connected to the app: ' . $sub['error'], 'error');
         else flash('Saved.' . ($appId !== '' && $appId !== (string) ($fresh['app_id'] ?? '') ? ' Make sure that Meta app\'s WhatsApp webhook points to ' . app_base_url() . '/webhook.php.' : ''));
-        redirect('settings.php#numbers');
+        redirect('settings.php?s=whatsapp#numbers');
     }
     /* "Replies not arriving": connect the WABA to the app again and say what Revenect last heard. */
     if ($a === 'nw_hook' && $n['kind'] === 'cloud') {
@@ -141,17 +141,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_POST['a
         elseif ($ok) $msg[] = 'Last message from Meta for this number: ' . date('j M H:i', $ok) . '.';
         else $msg[] = 'Nothing has arrived from Meta for this number yet. In that Meta app: WhatsApp → Configuration → Webhook URL ' . app_base_url() . '/webhook.php, Verify and save, then Manage → subscribe to "messages". The app must be Live (not Development) to receive messages from customers.';
         flash(implode(' ', $msg), $sub['ok'] && ($ok > $bad) ? 'success' : 'error');
-        redirect('settings.php#numbers');
+        redirect('settings.php?s=whatsapp#numbers');
     }
     if ($a === 'nw_rename') {
         db_run("UPDATE wa_numbers SET label=? WHERE id=?", [mb_substr(trim((string) ($_POST['label'] ?? '')), 0, 60), (int) $n['id']]);
-        flash('Saved.'); redirect('settings.php#numbers');
+        flash('Saved.'); redirect('settings.php?s=whatsapp#numbers');
     }
     if ($a === 'nw_remove') {
         if ($n['kind'] === 'personal' && pw_configured()) pw_logout($lc);
         db_run("UPDATE wa_numbers SET active=0, status='disconnected' WHERE id=?", [(int) $n['id']]);
         db_run("UPDATE users SET send_via=NULL WHERE client_id=? AND send_via=?", [$cid, 'n' . $n['id']]);
-        flash('Number removed. Its conversations stay in the Inbox.'); redirect('settings.php#numbers');
+        flash('Number removed. Its conversations stay in the Inbox.'); redirect('settings.php?s=whatsapp#numbers');
     }
     if ($n['kind'] !== 'personal') $fail('Only a linked phone has a QR code.');
     if (!pw_configured()) $fail('The WhatsApp gateway is not set up yet — contact support.');
@@ -175,7 +175,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'googl
         $err = 'Google isn\'t set up on this platform yet — contact ' . BRAND_PARENT . '.';
     } else {
         // Off to Google's consent screen; google_oauth.php brings them back here.
-        header('Location: ' . google_auth_url($cid, (int) $ME['id'], 'client/settings.php#google'));
+        header('Location: ' . google_auth_url($cid, (int) $ME['id'], 'client/settings.php?s=google#google'));
         exit;
     }
 }
@@ -183,7 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'googl
     verify_csrf();
     google_disconnect($cid);
     flash('Google account disconnected.');
-    redirect('settings.php#google');
+    redirect('settings.php?s=google#google');
 }
 
 /* ── AJAX: test the AI key ── */
@@ -204,7 +204,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
     verify_csrf();
     $want = ($_POST['channel'] ?? 'cloud') === 'personal' ? 'personal' : 'cloud';
     if ($want === channel_of($CLIENT)) {
-        redirect('settings.php#channel');
+        redirect('settings.php?s=whatsapp#channel');
     } elseif ($want === 'personal' && !pw_configured()) {
         $err = 'Sending from your own number isn\'t available on your account yet — contact ' . BRAND_PARENT . '.';
     } elseif ($want === 'cloud' && !($CLIENT['access_token_enc'] && $CLIENT['phone_number_id'])) {
@@ -214,7 +214,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
         flash($want === 'personal'
             ? 'Now sending from your own number — link it below to start.'
             : 'Now sending through the WhatsApp Cloud API.');
-        redirect('settings.php#' . ($want === 'personal' ? 'mynumber' : 'channel'));
+        redirect('settings.php?s=whatsapp#' . ($want === 'personal' ? 'mynumber' : 'channel'));
     }
 }
 
@@ -269,7 +269,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
                 ]
             );
             flash('WhatsApp credentials saved. Use "Test connection" to check they work.');
-            redirect('settings.php#credentials');
+            redirect('settings.php?s=whatsapp#credentials');
         } catch (PDOException $ex) {
             if (str_contains($ex->getMessage(), 'uq_phone_number_id')) {
                 $err = 'That Phone Number ID is already in use on another account.';
@@ -292,7 +292,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
     db_run("UPDATE clients SET ai_provider=?, ai_model=?, ai_api_key_enc=? WHERE id=?",
         [$provider, $model, $keyEnc, $cid]);
     flash('AI settings saved.');
-    redirect('settings.php#ai');
+    redirect('settings.php?s=ai#ai');
 }
 
 /* ── SMS gateway: their own provider accounts and which gateway sends (shared with SMS → Settings) ── */
@@ -302,16 +302,24 @@ if ($smsHere && $_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['gw_actio
     verify_csrf();
     $r = sms_client_panel_handle($CLIENT, $_POST, is_client_admin());
     if ($r) flash($r[0], $r[1]);
-    redirect('settings.php#sms-gateway');
+    redirect('settings.php?s=sms#sms-gateway');
 }
 
 // A person's own name, picture and password now live on profile.php, open to every role.
 
-client_header('Settings', 'settings', $CLIENT);
-page_head('Settings');
+/* One part of Settings per page, picked from the sub-menu under Settings in the sidebar.
+   Every card is still drawn (their scripts expect each other); the others are hidden. */
+$SECTIONS = settings_sections($CLIENT);
+$SEC = (string) ($_GET['s'] ?? 'general');
+if (!isset($SECTIONS[$SEC])) $SEC = 'general';
+client_header('Settings · ' . $SECTIONS[$SEC], 'settings', $CLIENT);
+page_head($SECTIONS[$SEC]);
+echo '<style>.card[data-sec]:not([data-sec="' . e($SEC) . '"]){display:none!important}</style>';
+/* An old link like settings.php#google lands on the part that holds it. */
+echo "<script>(function(){var h=location.hash.slice(1),el=h&&document.getElementById(h);document.addEventListener('DOMContentLoaded',function(){el=h&&document.getElementById(h);if(el&&el.dataset.sec&&el.dataset.sec!==" . json_encode($SEC) . ")location.replace('settings.php?s='+el.dataset.sec+'#'+h);});})();</script>";
 if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
 
-<div class="card">
+<div class="card" data-sec="general" id="account">
   <h2>Account</h2>
   <div class="grid2">
     <div class="field"><span class="lbl">Account Name</span><input type="text" value="<?= e((string) $CLIENT['name']) ?>" disabled></div>
@@ -337,7 +345,7 @@ $hasPersonal = pw_configured();
 // The card always shows where messages currently go out from; the option they can't use yet
 // is disabled with the reason on it, rather than hidden with no explanation.
 ?>
-<div class="card" id="channel">
+<div class="card" data-sec="whatsapp" id="channel">
   <h2>Sending Channel</h2>
   <p class="text-muted" style="font-size:12.5px;margin:-6px 0 14px">
     Your account's usual number: what campaigns, automations, the Lead Qualifier and the Inbox use when nothing
@@ -393,7 +401,7 @@ function chNote(){
   $nwRoom  = wa_numbers_room($CLIENT);
   $nwCanApi = client_may_edit_credentials($CLIENT) || is_impersonating();
   $nwLink  = (int) ($_GET['link'] ?? 0); ?>
-<div class="card" id="numbers">
+<div class="card" data-sec="whatsapp" id="numbers">
   <h2>WhatsApp numbers</h2>
   <p class="text-muted" style="font-size:12.5px;margin:-6px 0 14px">
     Every number your account sends from. Each one has its own conversations in the Inbox, and wherever you send — campaigns, automations, the Lead Qualifier, the CRM —
@@ -534,7 +542,7 @@ function chNote(){
 <?php endif; ?>
 
 <?php if (channel_is_personal($CLIENT)): $pwState = (string) $CLIENT['personal_status']; ?>
-<div class="card" id="mynumber">
+<div class="card" data-sec="whatsapp" id="mynumber">
   <h2>My WhatsApp Number</h2>
   <p class="text-muted" style="font-size:12.5px;margin:-6px 0 14px">
     Link your own WhatsApp so campaigns, automations and the Inbox send from your number.
@@ -662,7 +670,7 @@ async function pwResync() {
 $isPersonal = channel_is_personal($CLIENT); ?>
 
 <?php if (!client_may_edit_credentials($CLIENT)): ?>
-  <div class="card" id="credentials">
+  <div class="card" data-sec="whatsapp" id="credentials">
     <h2>WhatsApp Number</h2>
     <p class="text-muted" style="font-size:12.5px;margin:-6px 0 0">
       Your messages go out on <?= e(BRAND_PARENT) ?>'s WhatsApp account, so there is nothing to
@@ -671,7 +679,7 @@ $isPersonal = channel_is_personal($CLIENT); ?>
     </p>
   </div>
 <?php else: ?>
-  <div class="card" id="credentials" style="<?= $isPersonal ? 'opacity:.6' : '' ?>">
+  <div class="card" data-sec="whatsapp" id="credentials" style="<?= $isPersonal ? 'opacity:.6' : '' ?>">
     <h2>WhatsApp API Credentials</h2>
     <?php if ($isPersonal): ?>
       <div class="alert info" style="font-size:12.5px">Not used while you are sending from your
@@ -750,7 +758,7 @@ $isPersonal = channel_is_personal($CLIENT); ?>
 <?php endif; ?>
 
 <?php if (function_exists('can_use') && can_use('crm') && is_client_admin()): ?>
-<div class="card" id="crm-settings">
+<div class="card" data-sec="crm" id="crm-settings">
   <h2>Sales team &amp; CRM</h2>
   <p class="text-muted" style="font-size:12.5px;margin:-6px 0 12px">Manager settings — salespeople cannot see or change these.</p>
   <div class="settings-links">
@@ -771,7 +779,7 @@ $isPersonal = channel_is_personal($CLIENT); ?>
 </div>
 <?php endif; ?>
 
-<div class="card" id="ai">
+<div class="card" data-sec="ai" id="ai">
   <h2>AI Engine (for AI-powered automations)</h2>
   <p class="text-muted" style="font-size:12.5px;margin:-6px 0 16px">
     Used by AI branch / AI score steps in your automations. You bring your own API key — AI usage is billed by your provider, not by credits.
@@ -807,7 +815,7 @@ $isPersonal = channel_is_personal($CLIENT); ?>
   </form>
 </div>
 
-<div class="card" id="notif-card" style="display:none">
+<div class="card" data-sec="general" id="notif-card" style="display:none">
   <h2>Notifications</h2>
   <p class="text-muted" style="font-size:12.5px;margin:-6px 0 14px">
     Get an alert on this device when a customer replies, so you can jump into the Inbox and take over.
@@ -816,7 +824,7 @@ $isPersonal = channel_is_personal($CLIENT); ?>
 </div>
 
 <?php if ($smsHere && is_client_admin()): ?>
-<div class="card" id="sms-gateway">
+<div class="card" data-sec="sms" id="sms-gateway">
   <h2>SMS gateway</h2>
   <p class="text-muted" style="font-size:12.5px;margin:-6px 0 14px">
     Where your SMS go out from — campaigns, the API, the CRM and automations all use it. Credits are charged per SMS part as shown on the <a href="sms.php?tab=settings">SMS</a> page.
@@ -826,7 +834,7 @@ $isPersonal = channel_is_personal($CLIENT); ?>
 <?php endif; ?>
 
 <?php $gClient = db_row("SELECT * FROM clients WHERE id=?", [$cid]) ?: $CLIENT; ?>
-<div class="card" id="google">
+<div class="card" data-sec="google" id="google">
   <h2>Google Sheets</h2>
   <p class="text-muted" style="font-size:12.5px;margin:-6px 0 14px">
     Connect your Google account once, then any automation can read leads from a sheet and write
@@ -865,7 +873,7 @@ $isPersonal = channel_is_personal($CLIENT); ?>
   <?php endif; ?>
 </div>
 
-<div class="card">
+<div class="card" data-sec="general" id="profile">
   <h2>Your profile</h2>
   <p class="text-muted" style="font-size:12.5px;margin:0">Your name, picture and password are on
     <a href="profile.php">My profile</a>.</p>

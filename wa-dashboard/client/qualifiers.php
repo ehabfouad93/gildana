@@ -126,7 +126,7 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
 
 <div class="alert info" style="font-size:12.5px">
   A qualifier pulls leads from a <strong>Google Sheet</strong>, sends an approved outreach template, then an <strong>AI</strong> asks your questions and scores each lead <strong>hot / warm / cold</strong>.
-  <?php if (!($CLIENT['ai_provider'] ?? '')): ?> Add your AI key in <a href="settings.php#ai">Settings</a> first.<?php endif; ?>
+  <?php if (!($CLIENT['ai_provider'] ?? '')): ?> Add your AI key in <a href="settings.php?s=ai#ai">Settings</a> first.<?php endif; ?>
 </div>
 
 <?php if ($flows): ?>

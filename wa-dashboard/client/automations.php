@@ -85,7 +85,7 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
 <div class="alert info" style="font-size:12.5px">
   Automations reply to inbound WhatsApp messages (chatbot) or pull leads from a Google Sheet and qualify them with AI.
   Free-form replies only work within 24h of the contact's last message; each sent message costs 1 credit.
-  <?php if (!($CLIENT['ai_provider'] ?? '')): ?><br><strong>Tip:</strong> to use AI steps, add your AI key in <a href="settings.php#ai">Settings</a>.<?php endif; ?>
+  <?php if (!($CLIENT['ai_provider'] ?? '')): ?><br><strong>Tip:</strong> to use AI steps, add your AI key in <a href="settings.php?s=ai#ai">Settings</a>.<?php endif; ?>
 </div>
 
 <?php /* A blank canvas is where most people give up, so offer working flows to start from. */ ?>

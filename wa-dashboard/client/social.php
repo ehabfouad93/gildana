@@ -11,7 +11,7 @@ require_once __DIR__ . '/../includes/social_connect.php';
 $cid = (int) $CLIENT['id'];
 $isAdmin = is_client_admin();
 if (!client_has_social($CLIENT)) {
-    client_header('Facebook & Instagram', 'inbox', $CLIENT);
+    client_header('Facebook & Instagram', 'settings', $CLIENT);
     page_head('Facebook & Instagram');
     echo '<div class="card"><div class="empty">Facebook and Instagram are not part of your plan. Contact the Revenect team to add Messenger, Instagram or comments.</div></div>';
     layout_footer(); exit;
@@ -25,6 +25,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $st = social_connect_status($CLIENT);
+/* Just back from Facebook with a single Page and nothing in use: use it — every channel the plan
+   includes is switched on — instead of asking the person to pick the only option there is. */
+if (!empty($_SESSION['social_auto'])) {
+    unset($_SESSION['social_auto']);
+    if ($isAdmin && count($st['pages']) === 1 && !$st['used'] && !$st['perms_missing']) {
+        $r = social_connect_handle($CLIENT, ['action' => 'social_use_page', 'page' => (int) $st['pages'][0]['id']], true, (int) ($PERM_USER['id'] ?? 0));
+        if ($r) { flash($r[0], $r[1]); redirect('social.php'); }
+    }
+}
 $step = !$st['pages'] ? 1 : ($st['missing'] ? 2 : 3);
 $miss = $st['perms_missing'] ?: [];
 $cfgId = meta_cfg()['config_id'];
@@ -47,7 +56,7 @@ $row = function (array $p) use ($st, $isAdmin): string {
 $thead = '<thead><tr><th>Page</th><th>Instagram</th>' . implode('', array_map(fn($x) => '<th>' . e($x[1]) . '</th>', $st['switches'])) . '</tr></thead>';
 $usedIds = array_map(fn($p) => (int) $p['id'], $st['used']);
 
-client_header('Facebook & Instagram', 'inbox', $CLIENT);
+client_header('Facebook & Instagram', 'settings', $CLIENT);
 page_head('Facebook & Instagram', function_exists('crm_enabled') && crm_enabled($CLIENT) && can_use('crm') ? '<a class="btn btn-ghost btn-sm" href="meta_leads.php">Lead forms →</a>' : '');
 ?>
 <ol class="sc-steps" aria-label="Setup">
@@ -95,31 +104,17 @@ page_head('Facebook & Instagram', function_exists('crm_enabled') && crm_enabled(
 </div>
 <?php endif; ?>
 
-<?php if ($isAdmin): ?>
-<div class="card" id="choose">
-  <h2 style="margin:0 0 4px"><?= $st['used'] ? 'Add another Page' : 'Choose your Page' ?></h2>
-  <p class="text-muted" style="font-size:12.5px;margin:0 0 10px"><?= count($st['pages']) ?> Page<?= count($st['pages']) === 1 ? '' : 's' ?> came back from Facebook. Pick the one whose messages<?= isset($st['switches']['comments_on']) || isset($st['switches']['ig_comments_on']) ? ' and comments' : '' ?> Revenect should handle — everything your plan includes is switched on for it.</p>
-  <form method="post" class="sc-choose"><?= csrf_field() ?><input type="hidden" name="action" value="social_use_page">
-    <select name="page" required aria-label="Facebook Page">
-      <option value="">Choose a Page…</option>
-      <?php foreach ($st['pages'] as $p): if (in_array((int) $p['id'], $usedIds, true)) continue; ?>
-        <option value="<?= (int) $p['id'] ?>"><?= e((string) $p['name']) ?><?= !empty($p['ig_username']) ? ' · @' . e((string) $p['ig_username']) : '' ?></option>
-      <?php endforeach; ?>
-    </select>
-    <button class="btn btn-primary btn-sm"<?= $miss ? ' disabled title="Reconnect Facebook first (see above)"' : '' ?>>Use this Page</button>
-  </form>
-</div>
-<?php endif; ?>
-
 <?php if ($st['used']): ?>
 <div class="card" id="social">
   <div class="row-between" style="flex-wrap:wrap;gap:10px">
     <div>
-      <h2 style="margin:0">Pages in use</h2>
-      <p class="text-muted" style="font-size:12.5px;margin:4px 0 0">What reaches Revenect from each Page.</p>
+      <h2 style="margin:0">Connected</h2>
+      <div class="sc-chips">
+        <?php foreach ($st['switches'] as $k => [$ch, $l]): ?><span class="pill <?= $st['on'][$k] ? 'green' : 'gold' ?>"><?= $st['on'][$k] ? '✓' : '•' ?> <?= e($l) ?><?= $st['on'][$k] ? '' : ' — off' ?></span><?php endforeach; ?>
+      </div>
     </div>
     <?php if ($isAdmin && $st['missing'] && !$miss): ?>
-      <form method="post" style="margin:0"><?= csrf_field() ?><input type="hidden" name="action" value="social_all_on"><button class="btn btn-primary btn-sm">Turn everything on</button></form>
+      <form method="post" style="margin:0"><?= csrf_field() ?><input type="hidden" name="action" value="social_all_on"><button class="btn btn-primary btn-sm">Turn on what is off</button></form>
     <?php endif; ?>
   </div>
   <div class="table-wrap" style="margin-top:12px"><table class="data"><?= $thead ?><tbody><?php foreach ($st['used'] as $p) echo $row($p); ?></tbody></table></div>
@@ -153,6 +148,26 @@ page_head('Facebook & Instagram', function_exists('crm_enabled') && crm_enabled(
     </details>
     <?php endif; ?>
   </div>
+</div>
+<?php endif; ?>
+
+<?php $free = array_values(array_filter($st['pages'], fn($p) => !in_array((int) $p['id'], $usedIds, true)));
+if ($isAdmin && $free): ?>
+<div class="card" id="choose">
+  <h2 style="margin:0 0 4px"><?= $st['used'] ? 'Add another Page' : 'Pick your Page' ?></h2>
+  <p class="text-muted" style="font-size:12.5px;margin:0 0 12px">One click: everything your plan includes<?= isset($st['switches']['comments_on']) || isset($st['switches']['ig_comments_on']) ? ' (messages and comments)' : '' ?> is switched on for that Page and its Instagram account, and the last two weeks are brought in.</p>
+  <div class="sc-pages">
+    <?php foreach ($free as $p): ?>
+      <form method="post" class="sc-page"><?= csrf_field() ?><input type="hidden" name="action" value="social_use_page"><input type="hidden" name="page" value="<?= (int) $p['id'] ?>">
+        <div class="sc-page-who"><span class="sc-ico sc-fb" aria-hidden="true">f</span><div><strong><?= e((string) $p['name']) ?></strong>
+          <span class="sc-page-ig"><?= !empty($p['ig_username']) ? '<span class="sc-ico sc-ig" aria-hidden="true">◎</span> @' . e((string) $p['ig_username']) : 'No Instagram account linked' ?></span></div></div>
+        <button class="btn btn-primary btn-sm"<?= $miss ? ' disabled title="Reconnect Facebook first (see above)"' : '' ?>>Use this Page</button>
+      </form>
+    <?php endforeach; ?>
+  </div>
+  <?php if (!empty($st['switches']['ig_msg_on']) && !array_filter($st['pages'], fn($p) => !empty($p['ig_username']))): ?>
+    <p class="text-muted" style="font-size:12px;margin:10px 0 0">Instagram not showing? In the Instagram app switch to a professional account, link it to the Page (Settings → Account → Sharing to other apps / Accounts Center), then press <strong>Reconnect</strong> below.</p>
+  <?php endif; ?>
 </div>
 <?php endif; ?>
 

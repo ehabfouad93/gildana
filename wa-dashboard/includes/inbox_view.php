@@ -565,7 +565,7 @@ function ibLineState(){
   const st = el('ib-line-st'); if (!st || !el('ib-line')) return;
   const o = el('ib-line').selectedOptions[0]; const s = o && o.value ? o.dataset.state : '';
   st.hidden = !(s === 'off' || s === 'removed');
-  if (s === 'off') st.innerHTML = '<span style="color:var(--danger,#dc2626)">●</span> Not connected — only Admins see these conversations. Link it again in <a href="settings.php#numbers">Settings → WhatsApp numbers</a>.';
+  if (s === 'off') st.innerHTML = '<span style="color:var(--danger,#dc2626)">●</span> Not connected — only Admins see these conversations. Link it again in <a href="settings.php?s=whatsapp#numbers">Settings → WhatsApp numbers</a>.';
   else if (s === 'removed') st.innerHTML = '<span style="color:var(--muted,#6b7280)">●</span> Removed — only Admins see these conversations.';
 }
 if (el('ib-fbtn')) { ibLineFilter = el('ib-line') ? el('ib-line').value : ''; ibLineState(); ibChips(); }

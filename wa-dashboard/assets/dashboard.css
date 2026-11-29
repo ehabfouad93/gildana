@@ -2085,3 +2085,16 @@ a.viz-kpi:hover { border-color: var(--brand); }
 .c-listf { display: inline-flex; }
 .c-listf select { width: auto; max-width: 240px; padding: 4px 10px; font-size: 12.5px; border-radius: 999px; min-height: 0; }
 .c-listf select.on { border-color: var(--brand); background: rgba(124,58,237,.08); font-weight: 600; }
+
+/* Facebook & Instagram: one card per Page, one button each. */
+.sc-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.sc-page { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; margin: 0;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface, transparent); }
+.sc-page-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sc-page-who strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-page-ig { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.sc-ico { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: #fff; font-weight: 700; flex: 0 0 auto; }
+.sc-page-ig .sc-ico { width: 16px; height: 16px; border-radius: 5px; font-size: 10px; }
+.sc-fb { background: #1877f2; font-family: Arial, sans-serif; font-size: 18px; }
+.sc-ig { background: linear-gradient(45deg, #f58529, #dd2a7b 55%, #8134af); }
+.sc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

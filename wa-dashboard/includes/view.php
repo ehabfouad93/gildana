@@ -114,7 +114,7 @@ function nav_items(string $role): array
         'reports'     => ['label' => 'Reports',        'url' => 'reports.php',      'icon' => 'chart'],
         'billing'     => ['label' => 'Billing',        'url' => 'billing.php',      'icon' => 'doc'],
         'team'        => ['label' => 'Team',           'url' => 'team.php',         'icon' => 'team'],
-        'settings'  => ['label' => 'Settings',  'url' => 'settings.php',  'icon' => 'gear'],
+        'settings'  => ['label' => 'Settings',  'url' => 'settings.php',  'icon' => 'gear', 'children' => 'settings'],
     ];
 
     // Comments only for clients offered Facebook or Instagram comments.
@@ -146,8 +146,34 @@ function nav_items(string $role): array
  * The sub-menu under a sidebar item, for sections with several pages of their own.
  * Each entry: [label, url, the page that counts as "here"]. Filtered by what this user may do.
  */
+/**
+ * The parts of Settings, each its own page in the sub-menu: key => title. Only the parts this
+ * account has (SMS, CRM) are listed.
+ */
+function settings_sections(?array $client = null): array
+{
+    $client = $client ?? ($GLOBALS['CLIENT'] ?? []);
+    $admin = !function_exists('is_client_admin') || is_client_admin();
+    $s = ['general' => 'General', 'whatsapp' => 'WhatsApp'];
+    if ($admin && function_exists('can_use') && can_use('crm')) $s['crm'] = 'Sales team & CRM';
+    $s['ai'] = 'AI engine';
+    if ($admin && $client && function_exists('client_modules') && in_array('sms', client_modules($client), true) && db_has_column('clients', 'sms_choice')) $s['sms'] = 'SMS gateway';
+    $s['google'] = 'Google Sheets';
+    return $s;
+}
+
 function nav_children(string $group): array
 {
+    if ($group === 'settings') {
+        $cl = $GLOBALS['CLIENT'] ?? [];
+        $items = [];
+        foreach (settings_sections($cl) as $k => $t) {
+            $items[] = [$t, 'settings.php?s=' . $k, 'settings.php?s=' . $k, 0, false, null];
+            // Facebook & Instagram sits right after WhatsApp: the other place messages come from.
+            if ($k === 'whatsapp' && $cl && function_exists('client_has_social') && client_has_social($cl) && (!function_exists('can_use') || can_use('inbox') || can_use('crm'))) $items[] = ['Facebook & Instagram', 'social.php', 'social.php', 0, false, null];
+        }
+        return $items;
+    }
     if ($group !== 'crm') return [];
     $write = !function_exists('can_write') || can_write();
     $admin = !function_exists('is_client_admin') || is_client_admin();
@@ -167,7 +193,7 @@ function nav_children(string $group): array
         foreach ([['Team & transfer',  'crm_team.php',  'crm_team.php'],
                   ['Assignment rules', 'crm_rules.php', 'crm_rules.php'],
                   ['Automatic messages', 'crm_messages.php', 'crm_messages.php'],
-                  ['Facebook & Instagram', 'meta_leads.php', 'meta_leads.php'],
+                  ['Facebook lead forms', 'meta_leads.php', 'meta_leads.php'],
                   ['Projects & lists', 'crm_setup.php', 'crm_setup.php'],
                   ['Integrations',     'crm_integrations.php', 'crm_integrations.php'],
                   ['Connected apps',   'apps.php',      'apps.php'],
@@ -206,6 +232,11 @@ function nav_child_active(array $child): bool
     $page = basename((string) ($_SERVER['SCRIPT_NAME'] ?? ''));
     [$file, $q] = array_pad(explode('?', $child[2], 2), 2, '');
     if ($page !== $file) return $page === 'crm_lead.php' && $child[0] === 'Pipeline';
+    if (str_starts_with($q, 's=')) {
+        $cur = (string) ($_GET['s'] ?? 'general');
+        if (function_exists('settings_sections') && !isset(settings_sections()[$cur])) $cur = 'general';
+        return substr($q, 2) === $cur;
+    }
     $hasDue = ($_GET['due'] ?? '') !== ''; $hasStages = !empty($_GET['stages']);
     if ($q === 'due')    return $hasDue;
     if ($q === 'stages') return $hasStages;
