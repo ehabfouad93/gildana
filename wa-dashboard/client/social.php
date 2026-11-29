@@ -17,6 +17,20 @@ if (!client_has_social($CLIENT)) {
     layout_footer(); exit;
 }
 
+require_once __DIR__ . '/../includes/social_check.php';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'social_check_ig') {
+    verify_csrf();
+    @set_time_limit(60);
+    $res = [];
+    foreach (db_all("SELECT * FROM meta_pages WHERE client_id=? AND (ig_msg_on=1 OR ig_comments_on=1)", [$cid]) as $pg) {
+        $res[] = ['page' => (string) $pg['name'], 'checks' => social_ig_check($pg)];
+        // Then fetch now, so whatever the check repaired shows up straight away.
+        require_once __DIR__ . '/../includes/social_sync.php';
+        social_sync_page(db_row("SELECT * FROM meta_pages WHERE id=?", [(int) $pg['id']]) ?: $pg);
+    }
+    $_SESSION['ig_check'] = $res ?: [['page' => '', 'checks' => [['ok' => false, 'what' => 'A Page with Instagram switched on', 'detail' => 'Switch on Instagram messages or comments for a Page first.']]]];
+    redirect('social.php#igcheck');
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $r = social_connect_handle($CLIENT, $_POST, $isAdmin, (int) ($PERM_USER['id'] ?? 0));
@@ -127,6 +141,33 @@ page_head('Facebook & Instagram', function_exists('crm_enabled') && crm_enabled(
     };
     $live = array_filter($st['used'], fn($p) => !empty($p['last_event_at']));
     $lastSync = max(array_map(fn($p) => (string) ($p['social_synced_at'] ?? ''), $st['used']) ?: ['']); ?>
+  <?php
+    $igOn = array_filter($st['used'], fn($p) => (int) $p['ig_msg_on'] || (int) ($p['ig_comments_on'] ?? 0));
+    $fetchErr = [];
+    foreach ($st['used'] as $p) foreach (['instagram' => 'Instagram messages', 'ig_comments' => 'Instagram comments', 'messenger' => 'Messenger messages'] as $k => $l)
+        if (($v = social_note('social_err_' . $k . '_' . (int) $p['id'])) !== '') $fetchErr[] = $l . ($st['used'] && count($st['used']) > 1 ? ' (' . $p['name'] . ')' : '') . ': ' . social_ig_explain(preg_replace('/\s*\[[^\]]*\]$/', '', $v), preg_match('/\[([^\]]+)\]$/', $v, $cm) ? $cm[1] : '');
+    $igCheck = $_SESSION['ig_check'] ?? null; unset($_SESSION['ig_check']);
+  ?>
+  <?php if ($fetchErr): ?>
+    <div class="alert error" style="margin:12px 0 0;font-size:13px"><strong>Meta refused the last fetch:</strong><ul style="margin:6px 0 0;padding-inline-start:18px"><?php foreach ($fetchErr as $fe): ?><li><?= e($fe) ?></li><?php endforeach; ?></ul></div>
+  <?php endif; ?>
+  <?php if ($igOn): ?>
+  <div class="sc-igcheck" id="igcheck">
+    <div class="row-between" style="flex-wrap:wrap;gap:8px">
+      <div><strong>Instagram not arriving?</strong> <span class="text-muted" style="font-size:12.5px">Revenect asks Meta each thing that decides it, fixes what it can, and says what to change.</span></div>
+      <?php if ($isAdmin): ?><form method="post" style="margin:0"><?= csrf_field() ?><input type="hidden" name="action" value="social_check_ig"><button class="btn btn-primary btn-sm">Check Instagram</button></form><?php endif; ?>
+    </div>
+    <?php if ($igCheck): foreach ($igCheck as $blk): ?>
+      <?php if (count($igCheck) > 1 && $blk['page'] !== ''): ?><div style="font-weight:600;margin-top:10px"><?= e($blk['page']) ?></div><?php endif; ?>
+      <ul class="sc-checks">
+        <?php foreach ($blk['checks'] as $c): ?>
+          <li class="<?= $c['ok'] === true ? 'ok' : ($c['ok'] === false ? 'bad' : 'warn') ?>"><span class="sc-ck" aria-hidden="true"><?= $c['ok'] === true ? '✓' : ($c['ok'] === false ? '✕' : '!') ?></span>
+            <div><strong><?= e($c['what']) ?></strong><?php if ($c['detail'] !== ''): ?><div class="text-muted" style="font-size:12.5px"><?= e($c['detail']) ?></div><?php endif; ?></div></li>
+        <?php endforeach; ?>
+      </ul>
+    <?php endforeach; endif; ?>
+  </div>
+  <?php endif; ?>
   <div class="sc-sync">
     <div class="sc-sync-line">
       <span class="pill <?= $live ? 'green' : 'gold' ?>"><?= $live ? 'Real-time on' : 'Real-time not reaching us yet' ?></span>

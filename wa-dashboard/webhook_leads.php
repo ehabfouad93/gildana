@@ -55,6 +55,14 @@ $handled = 0;
 $platform = $object === 'instagram' ? 'instagram' : 'messenger';
 foreach ((array) ($data['entry'] ?? []) as $entry) {
     $owner = (string) ($entry['id'] ?? '');
+    /* Instagram: remember that events arrive (per Page), and which account ids came that no Page
+       claims — "Check Instagram" on the Facebook & Instagram page shows both. */
+    if ($object === 'instagram' && $owner !== '') {
+        require_once __DIR__ . '/includes/social_check.php';
+        $mine = social_pages_for($owner, 'instagram');
+        foreach ($mine as $pg) social_note_set('ig_event_' . (int) $pg['id'], date('Y-m-d H:i'));
+        if (!$mine) { $u = json_decode(social_note('ig_unmatched'), true) ?: []; $u[$owner] = date('Y-m-d H:i'); social_note_set('ig_unmatched', json_encode(array_slice($u, -5, null, true))); }
+    }
     foreach ((array) ($entry['messaging'] ?? []) as $ev) {
         if (!is_array($ev)) continue;
         foreach (social_pages_for($owner, $platform) as $page) { social_inbound_event($page, $platform, $ev); $handled++; social_mark_event($page); }

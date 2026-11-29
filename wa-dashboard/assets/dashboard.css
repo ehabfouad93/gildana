@@ -2098,3 +2098,9 @@ a.viz-kpi:hover { border-color: var(--brand); }
 .sc-fb { background: #1877f2; font-family: Arial, sans-serif; font-size: 18px; }
 .sc-ig { background: linear-gradient(45deg, #f58529, #dd2a7b 55%, #8134af); }
 .sc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sc-igcheck { margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 12px; }
+.sc-checks { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.sc-checks li { display: flex; gap: 10px; align-items: flex-start; }
+.sc-ck { flex: 0 0 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: #16a34a; }
+.sc-checks li.bad .sc-ck { background: var(--danger, #dc2626); }
+.sc-checks li.warn .sc-ck { background: #d97706; }

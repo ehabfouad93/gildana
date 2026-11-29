@@ -44,8 +44,12 @@ function social_sync_page(array $page, int $sinceTs = 0): array
         if ($platform === 'instagram' && empty($page['ig_user_id'])) continue;
         $own = $platform === 'instagram' ? (string) $page['ig_user_id'] : (string) $page['page_id'];
         $r = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => $platform, 'limit' => 25,
-                 'fields' => 'updated_time,participants,messages.limit(25){id,message,from,to,created_time,attachments{mime_type,name,image_data,video_data,file_url}}'], $tok);
+                 'fields' => 'updated_time,participants,messages.limit(20){id,message,from,to,created_time,attachments{mime_type,name,image_data,video_data,file_url}}'], $tok);
+        // Instagram refuses some attachment fields Messenger accepts: ask again for the plain messages.
+        if (!$r['ok']) $r = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => $platform, 'limit' => 25,
+                 'fields' => 'updated_time,messages.limit(20){id,message,from,to,created_time}'], $tok);
         $err($r);
+        social_sync_note($page, $platform, $r);
         foreach ((array) ($r['json']['data'] ?? []) as $conv) {
             if (strtotime((string) ($conv['updated_time'] ?? '')) < $floor) continue;
             // Oldest first, so the thread reads in order and "first message" triggers see the first one.
@@ -90,7 +94,10 @@ function social_sync_page(array $page, int $sinceTs = 0): array
     if ((int) ($page['ig_comments_on'] ?? 0) && !empty($page['ig_user_id']) && client_has_channel($client, 'ig_comments')) {
         $r = social_graph('GET', $page['ig_user_id'] . '/media', ['limit' => 15,
                  'fields' => 'id,caption,permalink,media_url,thumbnail_url,timestamp,comments.limit(50){id,text,username,from,timestamp,replies{id,text,username,from,timestamp}}'], $tok);
+        if (!$r['ok']) $r = social_graph('GET', $page['ig_user_id'] . '/media', ['limit' => 15,
+                 'fields' => 'id,caption,permalink,timestamp,comments.limit(50){id,text,username,timestamp,replies{id,text,username,timestamp}}'], $tok);
         $err($r);
+        social_sync_note($page, 'ig_comments', $r);
         foreach ((array) ($r['json']['data'] ?? []) as $media) {
             $info = ['post_link' => (string) ($media['permalink'] ?? '') ?: null, 'post_text' => mb_substr((string) ($media['caption'] ?? ''), 0, 600) ?: null,
                      'post_image' => (string) ($media['thumbnail_url'] ?? ($media['media_url'] ?? '')) ?: null];
@@ -109,6 +116,15 @@ function social_sync_page(array $page, int $sinceTs = 0): array
 
     db_run("UPDATE meta_pages SET social_synced_at=NOW() WHERE id=?", [(int) $page['id']]);
     return $out;
+}
+
+/** The last fetch's refusal for one kind (instagram / ig_comments / messenger), shown on the Facebook & Instagram page. */
+function social_sync_note(array $page, string $kind, array $r): void
+{
+    try {
+        db_run("INSERT INTO app_settings (k,v,updated_at) VALUES (?,?,NOW()) ON DUPLICATE KEY UPDATE v=VALUES(v), updated_at=NOW()",
+               ['social_err_' . $kind . '_' . (int) $page['id'], $r['ok'] ? '' : mb_substr((string) $r['error'], 0, 500) . ($r['code'] ?? '' ? ' [' . $r['code'] . ']' : '')]);
+    } catch (Throwable $e) {}
 }
 
 /** A message the Page sent (from Revenect or Meta's own inbox): kept in the thread once, never re-sent. */
