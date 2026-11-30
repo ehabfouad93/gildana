@@ -2104,3 +2104,5 @@ a.viz-kpi:hover { border-color: var(--brand); }
 .sc-ck { flex: 0 0 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; background: #16a34a; }
 .sc-checks li.bad .sc-ck { background: var(--danger, #dc2626); }
 .sc-checks li.warn .sc-ck { background: #d97706; }
+.ads-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
+.ads-way { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 12px; margin: 0; border: 1px solid var(--line); border-radius: 12px; font-size: 13px; }

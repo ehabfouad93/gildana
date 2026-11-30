@@ -95,7 +95,7 @@ function meta_http(string $method, string $path, array $params = []): array
 }
 
 /** The Connect button's destination. State is single-use and expires, like the Google flow. */
-function meta_auth_url(int $clientId, ?int $userId): string
+function meta_auth_url(int $clientId, ?int $userId, string $purpose = ''): string
 {
     $state = bin2hex(random_bytes(24));
     db_run("INSERT INTO meta_oauth_state (state,client_id,user_id,created_at) VALUES (?,?,?,NOW())", [$state, $clientId, $userId]);
@@ -106,6 +106,13 @@ function meta_auth_url(int $clientId, ?int $userId): string
     $scopes = META_SCOPES . (function_exists('client_has_social') && $client && client_has_social($client) ? ',' . SOCIAL_SCOPES : '');
     $ask = $cfg['config_id'] !== '' ? ['config_id' => $cfg['config_id'], 'override_default_response_type' => 'true']
                                     : ['scope' => $scopes];
+    /* Ad accounts only: just the permission to read ads, with its own configuration when the app
+       needs one — so a missing ads_read in the Pages configuration does not block it. */
+    if ($purpose === 'ads') {
+        $adsCfg = meta_setting('meta_ads_config_id');
+        $ask = $adsCfg !== '' ? ['config_id' => $adsCfg, 'override_default_response_type' => 'true']
+                              : ['scope' => 'ads_read,business_management'];
+    }
     return meta_dialog_base() . '/dialog/oauth?' . http_build_query([
         'client_id'     => $cfg['app_id'],
         'redirect_uri'  => meta_redirect_uri(),
@@ -170,6 +177,9 @@ function meta_finish_connect(int $clientId, string $code): array
     $pages = meta_http('GET', 'me/accounts', ['fields' => 'id,name,access_token', 'limit' => 100, 'access_token' => $userToken]);
     if (!$pages['ok']) return ['ok' => false, 'error' => $pages['error']];
     $list = (array) ($pages['json']['data'] ?? []);
+    if (!$list && function_exists('meta_ads_accounts') && meta_ads_accounts($clientId)) {
+        return ['ok' => true, 'pages' => 0];                    // an advertiser with ad accounts and no Page: still connected
+    }
     if (!$list) {
         return ['ok' => false, 'error' => 'No Facebook Pages came back. On the Facebook screen, make sure you tick the Pages '
                                         . 'your lead forms run on — and that you are an admin of them.'];

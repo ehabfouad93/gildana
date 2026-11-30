@@ -66,9 +66,21 @@ function meta_ads_token_connect(string $raw): array
         }
     }
 
+    $r = meta_ads_find_accounts($tok);
+    if (!$r['ok']) return $r;
+    $accounts = $r['accounts'];
+    if (!$accounts) return ['ok' => false, 'error' => 'The token works, but no ad account is shared with it. In Business Settings → System users → this user → Assign assets → Ad accounts, tick your ad account with "View performance" (or Manage), then press Connect again — no new token needed.'];
+    return ['ok' => true, 'accounts' => $accounts, 'token' => $tok, 'kind' => $kind];
+}
+
+/** Every ad account a token can read: its own list, then (for a System User) its assigned accounts and its businesses'. */
+function meta_ads_find_accounts(string $tok): array
+{
     $r = meta_ads_accounts_for($tok);
-    $probe = meta_http('GET', 'me/adaccounts', ['fields' => 'id', 'limit' => 1, 'access_token' => $tok]);
-    if (!$r['ok']) return ['ok' => false, 'error' => $r['error'] . ' (Meta said: ' . ($probe['error'] ?: '—') . ')'];
+    if (!$r['ok']) {
+        $probe = meta_http('GET', 'me/adaccounts', ['fields' => 'id', 'limit' => 1, 'access_token' => $tok]);
+        return ['ok' => false, 'error' => $r['error'] . ' (Meta said: ' . ($probe['error'] ?: '—') . ')'];
+    }
     $accounts = $r['accounts'];
     if (!$accounts) {
         // A System User's assigned accounts, then every account of the businesses it belongs to.
@@ -87,8 +99,34 @@ function meta_ads_token_connect(string $raw): array
                            'currency' => (string) ($a['currency'] ?? ''), 'active' => (int) ($a['account_status'] ?? 1) === 1];
         }
     }
-    if (!$accounts) return ['ok' => false, 'error' => 'The token works, but no ad account is shared with it. In Business Settings → System users → this user → Assign assets → Ad accounts, tick your ad account with "View performance" (or Manage), then press Connect again — no new token needed.'];
-    return ['ok' => true, 'accounts' => $accounts, 'token' => $tok, 'kind' => $kind];
+    return ['ok' => true, 'accounts' => $accounts];
+}
+
+/**
+ * The "Connect ad accounts with Facebook" login came back: code → long-lived token → ad accounts.
+ * No Pages needed (an advertiser may have none to give). Returns [message, type].
+ */
+function meta_ads_finish_login(int $clientId, string $code): array
+{
+    $c = meta_cfg();
+    $short = meta_http('GET', 'oauth/access_token', ['client_id' => $c['app_id'], 'client_secret' => $c['app_secret'], 'redirect_uri' => meta_redirect_uri(), 'code' => $code]);
+    if (!$short['ok'] || empty($short['json']['access_token'])) return ['Facebook did not finish the sign-in: ' . ($short['error'] ?: 'no token came back') . '. Try again.', 'error'];
+    $long = meta_http('GET', 'oauth/access_token', ['grant_type' => 'fb_exchange_token', 'client_id' => $c['app_id'], 'client_secret' => $c['app_secret'], 'fb_exchange_token' => $short['json']['access_token']]);
+    $tok = (string) ($long['json']['access_token'] ?? $short['json']['access_token']);
+    $exp = (int) ($long['json']['expires_in'] ?? 0);
+
+    $perm = meta_http('GET', 'me/permissions', ['access_token' => $tok]);
+    $granted = [];
+    foreach ((array) ($perm['json']['data'] ?? []) as $pp) if (($pp['status'] ?? '') === 'granted') $granted[] = (string) $pp['permission'];
+    if ($perm['ok'] && !array_intersect(['ads_read', 'ads_management'], $granted))
+        return ['Facebook did not give permission to read ads. Press the button again and leave "ads_read" (manage / read your ads) switched on. If Facebook never asks for it, the Revenect administrator adds ads_read to the app\'s login configuration.', 'error'];
+
+    $r = meta_ads_find_accounts($tok);
+    if (!$r['ok']) return [$r['error'], 'error'];
+    if (!$r['accounts']) return ['You signed in, but this Facebook account can see no ad account. Ask the ad account\'s owner to add you (Business Settings → Ad accounts → People), or use a System User token.', 'error'];
+    try { db_run("DELETE FROM app_settings WHERE k=?", ['meta_ads_err_' . $clientId]); } catch (Throwable $e) {}
+    $n = meta_ads_save_accounts($clientId, $tok, 'login', $r['accounts'], date('Y-m-d H:i:s', time() + ($exp ?: 60 * 86400)));
+    return [$n . ' ad account' . ($n === 1 ? '' : 's') . ' connected: ' . implode(', ', array_column($r['accounts'], 'name')) . '. Spend is read within the hour — or press Read now. The Facebook sign-in lasts about two months; connect again then (or use a System User token, which does not expire).', 'success'];
 }
 
 /** Save the ad accounts a token can read (keeping each one's on/off choice). */
@@ -222,6 +260,14 @@ function meta_ads_spend(int $clientId, string $from, string $to, string $level =
 function meta_ads_card_handle(int $cid, array $post): ?array
 {
     $a = (string) ($post['action'] ?? '');
+    if ($a === 'ads_login') {
+        if (!meta_configured()) return ['Facebook is not set up on this platform yet — ask the Revenect team.', 'error'];
+        $_SESSION['meta_return'] = 'social.php';
+        $_SESSION['meta_purpose'] = 'ads';
+        $uid = function_exists('current_user') ? (int) (current_user()['id'] ?? 0) : 0;
+        header('Location: ' . meta_auth_url($cid, $uid ?: null, 'ads'));
+        exit;
+    }
     if ($a === 'ads_token') {
         $r = meta_ads_token_connect((string) ($post['token'] ?? ''));
         if (!$r['ok']) return [$r['error'], 'error'];
@@ -279,11 +325,19 @@ function meta_ads_card(int $cid): string
     <?php endforeach; ?></tbody></table></div>
   <p class="text-muted" style="font-size:12.5px">Last 30 days: <strong><?= e($money) ?></strong> spent. The last three days are read again every hour, because Meta keeps correcting them.</p>
   <?php else: ?>
-    <p class="note">No ad account yet. The easiest way: paste a <strong>System User token</strong> below — it never expires.</p>
+    <p class="note">No ad account yet. Two ways — pick one.</p>
     <?php $adsWhy = (string) (db_val("SELECT v FROM app_settings WHERE k=?", ['meta_ads_err_' . $cid]) ?? ''); if ($adsWhy !== ''): ?>
       <div class="alert error" style="font-size:12.5px">When Facebook was last connected, the ad accounts could not be read: <?= e($adsWhy) ?></div>
     <?php endif; ?>
   <?php endif; ?>
+  <div class="ads-ways">
+    <form method="post" class="ads-way"><?= csrf_field() ?><input type="hidden" name="action" value="ads_login">
+      <strong>1. Sign in with Facebook</strong>
+      <span class="text-muted">Easiest: sign in with the Facebook account that runs the ads and tick the ad account. Lasts about two months.</span>
+      <button class="btn btn-primary btn-sm fb-connect-btn"><?= function_exists('social_fb_icon') ? social_fb_icon() : '' ?> Connect ad accounts with Facebook</button></form>
+    <div class="ads-way"><strong>2. System User token</strong>
+      <span class="text-muted">Never expires — best for an agency or a business that runs ads for a long time. Steps below.</span></div>
+  </div>
   <details class="mt10" <?= $adAccs ? '' : 'open' ?>><summary class="btn-link"><?= $adAccs ? 'Add more ad accounts with a token' : 'Connect with a System User token' ?></summary>
     <ol style="font-size:12.5px;line-height:1.7;margin:8px 0;padding-inline-start:18px">
       <li><a href="https://business.facebook.com/settings/system-users" target="_blank" rel="noopener">Business Settings → System users</a> → <strong>Add</strong> (role Admin).</li>

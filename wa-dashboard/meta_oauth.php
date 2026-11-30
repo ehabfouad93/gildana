@@ -18,6 +18,8 @@ $row = meta_take_state((string) ($_GET['state'] ?? ''));    // single use: a rep
 /* Started from the Inbox, Comments or the Facebook & Instagram page: go back there, not to lead forms. */
 $back = in_array($_SESSION['meta_return'] ?? '', ['social.php', 'inbox.php', 'comments.php', 'meta_leads.php'], true) ? (string) $_SESSION['meta_return'] : 'meta_leads.php';
 unset($_SESSION['meta_return']);
+$purpose = (string) ($_SESSION['meta_purpose'] ?? '');     // taken once, so a cancelled ads sign-in never sticks
+unset($_SESSION['meta_purpose']);
 $GLOBALS['META_BACK'] = $back;
 
 function meta_done(string $title, string $message, bool $ok): void
@@ -45,6 +47,13 @@ if (($err = (string) ($_GET['error'] ?? '')) !== '') {
 $code = (string) ($_GET['code'] ?? '');
 if ($code === '') meta_done('Not connected', 'Facebook did not send an authorisation code.', false);
 
+/* "Connect ad accounts with Facebook": only the ad accounts, no Pages needed. */
+if ($purpose === 'ads') {
+    require_once __DIR__ . '/includes/meta_ads.php';
+    [$msg, $type] = meta_ads_finish_login((int) $row['client_id'], $code);
+    flash($msg, $type);
+    redirect('client/social.php#ads');
+}
 $res = meta_finish_connect((int) $row['client_id'], $code);
 if (empty($res['ok'])) {
     $hint = stripos((string) $res['error'], 'redirect') !== false

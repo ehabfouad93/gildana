@@ -106,6 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $sec = trim((string) ($_POST['meta_app_secret'] ?? ''));
         if ($sec !== '') setting_set('meta_app_secret', encrypt_secret($sec));    // blank = keep
         setting_set('meta_config_id', preg_replace('/\D+/', '', (string) ($_POST['meta_config_id'] ?? '')));
+        setting_set('meta_ads_config_id', preg_replace('/\D+/', '', (string) ($_POST['meta_ads_config_id'] ?? '')));
         flash('Facebook lead form settings saved.');
         redirect('settings.php#meta');
     }
@@ -448,6 +449,9 @@ if ($ok):  ?><div class="alert success"><?= e($ok) ?></div><?php endif; ?>
       <div class="field"><span class="lbl">Login configuration ID <span class="text-muted">(optional)</span></span>
         <input type="text" name="meta_config_id" value="<?= e($mCfg['config_id']) ?>" inputmode="numeric" placeholder="Only if Facebook says Invalid Scopes">
         <span class="text-muted" style="font-size:12px">From Facebook Login for Business → Configurations. When set, it decides the permissions asked for.</span></div>
+      <div class="field"><span class="lbl">Ad accounts login configuration ID <span class="text-muted">(optional)</span></span>
+        <input type="text" name="meta_ads_config_id" value="<?= e(meta_setting('meta_ads_config_id')) ?>" inputmode="numeric" placeholder="A configuration with ads_read">
+        <span class="text-muted" style="font-size:12px">For the clients' "Connect ad accounts with Facebook" button. Make a second configuration with just <code>ads_read</code> and <code>business_management</code> (asset: Ad accounts). Empty: the button asks for those permissions directly, which works on apps that accept a scope list.</span></div>
     </div>
     <button type="submit" class="btn btn-primary">Save</button>
   </form>
