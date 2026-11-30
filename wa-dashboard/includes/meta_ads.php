@@ -34,6 +34,63 @@ function meta_ads_accounts_for(string $token): array
     return ['ok' => true, 'accounts' => $out];
 }
 
+/**
+ * A pasted token, checked the way Meta sees it, and its ad accounts — or exactly why not.
+ *
+ * Pasted tokens fail for a handful of reasons that Meta's own error hides: a Page token instead
+ * of a user / System User one, ads_read not ticked when it was generated, the System User not
+ * given the ad account, or a token copied with "Bearer" or a line break in it. Each is named.
+ * A System User only sees accounts assigned to it, which /me/adaccounts may not list, so its
+ * assigned and its business's accounts are asked too.
+ */
+function meta_ads_token_connect(string $raw): array
+{
+    $tok = preg_replace('/\s+/', '', preg_replace('/^\s*(Bearer|OAuth)\s+/i', '', trim($raw, " \t\n\r\0\x0B\"'")));
+    if ($tok === '') return ['ok' => false, 'error' => 'Paste the token first.'];
+    if (!preg_match('/^EA[A-Za-z0-9]{20,}$/', $tok)) return ['ok' => false, 'error' => 'That does not look like a Meta access token (they start with "EA" and are one long line of letters and numbers). Copy it again with the Copy button next to it.'];
+
+    // What kind of token is it, for which app, with which permissions? (debug_token, with the app's own token)
+    $cfg = meta_cfg(); $kind = 'system'; $scopes = null;
+    if ($cfg['app_id'] !== '' && $cfg['app_secret'] !== '') {
+        $d = meta_http('GET', 'debug_token', ['input_token' => $tok, 'access_token' => $cfg['app_id'] . '|' . $cfg['app_secret']]);
+        $info = (array) ($d['json']['data'] ?? []);
+        if ($d['ok'] && $info) {
+            if (empty($info['is_valid'])) return ['ok' => false, 'error' => 'Meta says this token is not valid' . (!empty($info['error']['message']) ? ': ' . $info['error']['message'] : '') . '. Generate a new one and paste it right away.'];
+            $type = strtoupper((string) ($info['type'] ?? ''));
+            if ($type === 'PAGE') return ['ok' => false, 'error' => 'This is a Page token — it can answer messages but cannot read ad spend. Generate the token from the System User (Business Settings → System users → Generate new token), not from a Page.'];
+            $scopes = array_map('strval', (array) ($info['scopes'] ?? []));
+            if ($scopes && !array_intersect(['ads_read', 'ads_management'], $scopes)) {
+                return ['ok' => false, 'error' => 'The token has no ads_read permission (it has: ' . implode(', ', array_slice($scopes, 0, 8)) . '). Generate it again and tick ads_read in the list of permissions.'];
+            }
+            $kind = ((int) ($info['expires_at'] ?? 0)) === 0 ? 'system' : 'login';
+        }
+    }
+
+    $r = meta_ads_accounts_for($tok);
+    $probe = meta_http('GET', 'me/adaccounts', ['fields' => 'id', 'limit' => 1, 'access_token' => $tok]);
+    if (!$r['ok']) return ['ok' => false, 'error' => $r['error'] . ' (Meta said: ' . ($probe['error'] ?: '—') . ')'];
+    $accounts = $r['accounts'];
+    if (!$accounts) {
+        // A System User's assigned accounts, then every account of the businesses it belongs to.
+        $me = meta_http('GET', 'me', ['fields' => 'id', 'access_token' => $tok]);
+        $more = [];
+        if (!empty($me['json']['id'])) $more[] = meta_http('GET', $me['json']['id'] . '/assigned_ad_accounts', ['fields' => 'account_id,name,currency,account_status', 'limit' => 100, 'access_token' => $tok]);
+        $biz = meta_http('GET', 'me/businesses', ['fields' => 'id', 'limit' => 25, 'access_token' => $tok]);
+        foreach ((array) ($biz['json']['data'] ?? []) as $b) foreach (['owned_ad_accounts', 'client_ad_accounts'] as $edge)
+            $more[] = meta_http('GET', $b['id'] . '/' . $edge, ['fields' => 'account_id,name,currency,account_status', 'limit' => 100, 'access_token' => $tok]);
+        $seen = [];
+        foreach ($more as $m) foreach ((array) ($m['json']['data'] ?? []) as $a) {
+            $id = (string) ($a['id'] ?? ('act_' . ($a['account_id'] ?? '')));
+            if ($id === 'act_' || isset($seen[$id])) continue;
+            $seen[$id] = 1;
+            $accounts[] = ['account_id' => str_starts_with($id, 'act_') ? $id : 'act_' . $id, 'name' => (string) ($a['name'] ?? $id),
+                           'currency' => (string) ($a['currency'] ?? ''), 'active' => (int) ($a['account_status'] ?? 1) === 1];
+        }
+    }
+    if (!$accounts) return ['ok' => false, 'error' => 'The token works, but no ad account is shared with it. In Business Settings → System users → this user → Assign assets → Ad accounts, tick your ad account with "View performance" (or Manage), then press Connect again — no new token needed.'];
+    return ['ok' => true, 'accounts' => $accounts, 'token' => $tok, 'kind' => $kind];
+}
+
 /** Save the ad accounts a token can read (keeping each one's on/off choice). */
 function meta_ads_save_accounts(int $clientId, string $token, string $kind, array $accounts, ?string $expires = null): int
 {
@@ -156,4 +213,89 @@ function meta_ads_spend(int $clientId, string $from, string $to, string $level =
             $out[(string) $r['k']] = ['name' => (string) $r['name'], 'spend' => (float) $r['spend'], 'clicks' => (int) $r['clicks'], 'imp' => (int) $r['imp']];
     } catch (Throwable $e) {}
     return $out;
+}
+
+/**
+ * The "Ad spend" card's buttons: paste a token, switch an account off/on, read now, remove.
+ * Returns [message, type] or null when the POST was not one of them.
+ */
+function meta_ads_card_handle(int $cid, array $post): ?array
+{
+    $a = (string) ($post['action'] ?? '');
+    if ($a === 'ads_token') {
+        $r = meta_ads_token_connect((string) ($post['token'] ?? ''));
+        if (!$r['ok']) return [$r['error'], 'error'];
+        try { db_run("DELETE FROM app_settings WHERE k=?", ['meta_ads_err_' . $cid]); } catch (Throwable $e) {}
+        $n = meta_ads_save_accounts($cid, $r['token'], $r['kind'], $r['accounts']);
+        return [$n . ' ad account' . ($n === 1 ? '' : 's') . ' connected: ' . implode(', ', array_column($r['accounts'], 'name')) . '. Spend is read within the hour — or press Read now.', 'success'];
+    }
+    if ($a === 'ads_toggle') {
+        db_run("UPDATE meta_ad_accounts SET enabled=1-enabled WHERE id=? AND client_id=?", [(int) ($post['acc'] ?? 0), $cid]);
+        return ['Saved.', 'success'];
+    }
+    if ($a === 'ads_sync') {
+        $acc = db_row("SELECT * FROM meta_ad_accounts WHERE id=? AND client_id=?", [(int) ($post['acc'] ?? 0), $cid]);
+        if (!$acc) return ['That ad account is not connected.', 'error'];
+        @set_time_limit(180);
+        $since = $acc['last_synced_at'] ? date('Y-m-d', strtotime('-' . META_ADS_REFRESH_DAYS . ' days')) : date('Y-m-d', strtotime('-' . META_ADS_BACKFILL_DAYS . ' days'));
+        $r = meta_ads_sync_account($acc, $since, date('Y-m-d'));
+        return [$r['ok'] ? 'Read ' . number_format($r['rows']) . ' days of ad spend.' : $r['error'], $r['ok'] ? 'success' : 'error'];
+    }
+    if ($a === 'ads_remove') {
+        db_run("DELETE FROM meta_ad_accounts WHERE id=? AND client_id=?", [(int) ($post['acc'] ?? 0), $cid]);
+        return ['Ad account removed. Spend already read stays in the reports.', 'success'];
+    }
+    return null;
+}
+
+/** The "Ad spend" card. */
+function meta_ads_card(int $cid): string
+{
+    $adAccs = meta_ads_accounts($cid);
+    $spend30 = 0.0;
+    try { $spend30 = (float) db_val("SELECT COALESCE(SUM(spend),0) FROM meta_ad_spend WHERE client_id=? AND day >= CURDATE() - INTERVAL 29 DAY", [$cid]); } catch (Throwable $e) {}
+    $money = function_exists('crm_money_fmt') ? crm_money_fmt($spend30, $cid) : number_format($spend30, 2);
+    $roi = function_exists('can_use') && can_use('crm') ? '<a href="crm_reports.php?r=roi">Reports → Return on ad spend</a>' : 'the reports';
+    ob_start(); ?>
+<div class="card" id="ads">
+  <h2>Ad accounts &amp; spend</h2>
+  <p class="text-muted" style="font-size:12.5px;margin-top:-4px">Reads what each campaign, ad set and ad spent, day by day, so <?= $roi ?> can show the cost of a lead, a visit and a sale. Also lets automations start from a chosen ad or campaign.</p>
+  <?php if ($adAccs): ?>
+  <div class="table-wrap"><table class="data">
+    <thead><tr><th>Ad account</th><th>Connected with</th><th>Last read</th><th></th></tr></thead><tbody>
+    <?php foreach ($adAccs as $a_): ?>
+      <tr><td><strong><?= e((string) $a_['name']) ?></strong> <span class="text-muted" style="font-size:12px"><?= e((string) $a_['account_id']) ?><?= $a_['currency'] ? ' · ' . e((string) $a_['currency']) : '' ?></span>
+          <?php if (!(int) $a_['enabled']): ?><span class="pill gray">Off</span><?php endif; ?></td>
+        <td style="font-size:12.5px"><?= $a_['token_kind'] === 'system' ? 'System User token' : 'Facebook login' ?>
+          <?php if ($a_['token_kind'] === 'login' && $a_['token_expires']): $left = (int) floor((strtotime((string) $a_['token_expires']) - time()) / 86400); ?>
+            <span class="<?= $left < 10 ? 'crm-late' : 'text-muted' ?>" style="display:block;font-size:11.5px"><?= $left > 0 ? 'expires in ' . $left . ' days — connect again before' : 'expired — connect again' ?></span><?php endif; ?></td>
+        <td style="font-size:12.5px"><?= $a_['last_synced_at'] ? e(date('j M, H:i', strtotime((string) $a_['last_synced_at']))) : 'Not yet' ?>
+          <?php if ($a_['last_error']): ?><span class="crm-late" style="display:block;font-size:11.5px"><?= e((string) $a_['last_error']) ?></span><?php endif; ?></td>
+        <td style="text-align:end;white-space:nowrap">
+          <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="acc" value="<?= (int) $a_['id'] ?>">
+            <button class="btn btn-ghost btn-sm" name="action" value="ads_sync">Read now</button>
+            <button class="btn-link" name="action" value="ads_toggle"><?= (int) $a_['enabled'] ? 'Turn off' : 'Turn on' ?></button>
+            <button class="btn-link" style="color:var(--danger)" name="action" value="ads_remove" onclick="return confirm('Remove this ad account? Spend already read stays.')">Remove</button></form></td></tr>
+    <?php endforeach; ?></tbody></table></div>
+  <p class="text-muted" style="font-size:12.5px">Last 30 days: <strong><?= e($money) ?></strong> spent. The last three days are read again every hour, because Meta keeps correcting them.</p>
+  <?php else: ?>
+    <p class="note">No ad account yet. The easiest way: paste a <strong>System User token</strong> below — it never expires.</p>
+    <?php $adsWhy = (string) (db_val("SELECT v FROM app_settings WHERE k=?", ['meta_ads_err_' . $cid]) ?? ''); if ($adsWhy !== ''): ?>
+      <div class="alert error" style="font-size:12.5px">When Facebook was last connected, the ad accounts could not be read: <?= e($adsWhy) ?></div>
+    <?php endif; ?>
+  <?php endif; ?>
+  <details class="mt10" <?= $adAccs ? '' : 'open' ?>><summary class="btn-link"><?= $adAccs ? 'Add more ad accounts with a token' : 'Connect with a System User token' ?></summary>
+    <ol style="font-size:12.5px;line-height:1.7;margin:8px 0;padding-inline-start:18px">
+      <li><a href="https://business.facebook.com/settings/system-users" target="_blank" rel="noopener">Business Settings → System users</a> → <strong>Add</strong> (role Admin).</li>
+      <li>On that user: <strong>Assign assets</strong> → <em>Ad accounts</em> → tick your ad account → <em>View performance</em> → Save. Do the same under <em>Apps</em> for the Revenect app if it is listed.</li>
+      <li><strong>Generate new token</strong> → choose the app → expiry <em>Never</em> → tick <code>ads_read</code> (and <code>business_management</code>) → Generate → Copy.</li>
+      <li>Paste it here. If something is missing, Revenect says exactly what.</li>
+    </ol>
+    <form method="post" style="display:flex;gap:8px;flex-wrap:wrap"><?= csrf_field() ?><input type="hidden" name="action" value="ads_token">
+      <input name="token" type="password" autocomplete="off" placeholder="EAAB…" style="flex:1;min-width:220px" aria-label="System User token">
+      <button class="btn btn-primary btn-sm">Connect ad accounts</button></form>
+    <p class="text-muted" style="font-size:12px">A user token from the Graph API Explorer with <code>ads_read</code> works too, but stops after about two months. Stored encrypted, never shown again. Revenect only reads with it.</p>
+  </details>
+</div>
+<?php return (string) ob_get_clean();
 }

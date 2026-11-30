@@ -2490,7 +2490,7 @@ async function adpOpen(){
     body.innerHTML = '<p class="text-muted" style="padding:12px">Loading your ad accounts…</p>';
     const d = await adpGet('adp=accounts');
     if (!d.ok || !d.accounts.length) {
-      body.innerHTML = '<div style="padding:14px;font-size:13px">No Meta ad account is connected yet. Connect Facebook (with permission to read ads) in <a href="meta_leads.php">Meta Lead Ads</a> — the same connection shows your ad spend — then come back here.</div>';
+      body.innerHTML = '<div style="padding:14px;font-size:13px">No Meta ad account is connected yet. Connect one in <a href="social.php#ads">Settings → Facebook &amp; Instagram → Ad accounts</a> (a System User token is easiest), then come back here.</div>';
       return;
     }
     sel.innerHTML = d.accounts.map(a => `<option value="${adpEsc(a.id)}">${adpEsc(a.name)}</option>`).join('');

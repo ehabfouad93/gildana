@@ -11,13 +11,18 @@ require_once __DIR__ . '/../includes/social_connect.php';
 $cid = (int) $CLIENT['id'];
 $isAdmin = is_client_admin();
 if (!client_has_social($CLIENT)) {
+    require_once __DIR__ . '/../includes/meta_ads.php';
+    if ($isAdmin && $_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_POST['action'] ?? ''), 'ads_')) { verify_csrf(); $r = meta_ads_card_handle($cid, $_POST); if ($r) flash($r[0], $r[1]); redirect('social.php#ads'); }
     client_header('Facebook & Instagram', 'settings', $CLIENT);
     page_head('Facebook & Instagram');
-    echo '<div class="card"><div class="empty">Facebook and Instagram are not part of your plan. Contact the Revenect team to add Messenger, Instagram or comments.</div></div>';
+    echo '<div class="card"><div class="empty">Messenger, Instagram and comments are not part of your plan. Contact the Revenect team to add them.</div></div>';
+    // Ad accounts are still useful without them: click-to-WhatsApp ads, their spend and the ad picker.
+    if ($isAdmin) echo meta_ads_card($cid);
     layout_footer(); exit;
 }
 
 require_once __DIR__ . '/../includes/social_check.php';
+require_once __DIR__ . '/../includes/meta_ads.php';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'social_check_ig') {
     verify_csrf();
     @set_time_limit(60);
@@ -30,6 +35,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'socia
     }
     $_SESSION['ig_check'] = $res ?: [['page' => '', 'checks' => [['ok' => false, 'what' => 'A Page with Instagram switched on', 'detail' => 'Switch on Instagram messages or comments for a Page first.']]]];
     redirect('social.php#igcheck');
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_POST['action'] ?? ''), 'ads_')) {
+    verify_csrf();
+    if (!$isAdmin) { flash('Only an account Admin can connect ad accounts.', 'error'); redirect('social.php#ads'); }
+    $r = meta_ads_card_handle($cid, $_POST);
+    if ($r) flash($r[0], $r[1]);
+    redirect('social.php#ads');
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -228,4 +240,5 @@ if ($isAdmin && $free): ?>
   <div class="alert success">All set. New Messenger and Instagram messages appear in the <a href="inbox.php">Inbox</a><?= client_has_channel($CLIENT, 'fb_comments') || client_has_channel($CLIENT, 'ig_comments') ? '; comments on the <a href="comments.php">Comments</a> page' : '' ?>. Automations can start from them too (Automations → Trigger).</div>
 <?php endif; ?>
 <?php endif; ?>
+<?php if ($isAdmin) echo meta_ads_card($cid); ?>
 <?php layout_footer(); ?>

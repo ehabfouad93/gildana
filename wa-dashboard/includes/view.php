@@ -170,7 +170,7 @@ function nav_children(string $group): array
         foreach (settings_sections($cl) as $k => $t) {
             $items[] = [$t, 'settings.php?s=' . $k, 'settings.php?s=' . $k, 0, false, null];
             // Facebook & Instagram sits right after WhatsApp: the other place messages come from.
-            if ($k === 'whatsapp' && $cl && function_exists('client_has_social') && client_has_social($cl) && (!function_exists('can_use') || can_use('inbox') || can_use('crm'))) $items[] = ['Facebook & Instagram', 'social.php', 'social.php', 0, false, null];
+            if ($k === 'whatsapp' && $cl && (!function_exists('can_use') || can_use('inbox') || can_use('crm')) && ((function_exists('client_has_social') && client_has_social($cl)) || (function_exists('is_client_admin') && is_client_admin()))) $items[] = ['Facebook & Instagram', 'social.php', 'social.php', 0, false, null];
         }
         return $items;
     }
