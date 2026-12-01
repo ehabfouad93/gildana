@@ -241,3 +241,60 @@ function campaign_audience(int $clientId, array $listIds, bool $countOnly = fals
     return $countOnly ? (int) db_val("SELECT COUNT(*) FROM contacts c WHERE $where", $p)
                       : db_all("SELECT c.* FROM contacts c WHERE $where ORDER BY c.id", $p);
 }
+
+/**
+ * Send a campaign's failed messages again: back in the queue with a fresh attempt count, and
+ * the campaign reopened so the worker picks them up (a finished campaign is never re-read).
+ *
+ * $ids: only these messages (a single row's Resend); null: every failed one. In bulk, messages
+ * WhatsApp said can never reach that person (not on WhatsApp, an experiment group) and people
+ * who opted out since are left alone — resending them buys the same error. "Sent, result never
+ * confirmed" (review) is only resent when picked by hand, since it may have arrived.
+ *
+ * @return array{n:int, skipped:int}
+ */
+function campaign_resend(int $clientId, int $campaignId, ?array $ids = null): array
+{
+    $camp = db_row("SELECT * FROM campaigns WHERE id=? AND client_id=?", [$campaignId, $clientId]);
+    if (!$camp || ($camp['channel'] ?? 'whatsapp') === 'sms') return ['n' => 0, 'skipped' => 0];
+    $statuses = $ids ? "('failed','dead','review')" : "('failed','dead')";
+    $rows = db_all("SELECT m.id, m.error_code, m.error_title, COALESCE(c.opt_in_status,'in') opt
+                      FROM campaign_messages m LEFT JOIN contacts c ON c.id=m.contact_id
+                     WHERE m.campaign_id=? AND m.client_id=? AND m.status IN $statuses"
+                   . ($ids ? " AND m.id IN (" . implode(',', array_map('intval', $ids) ?: [0]) . ")" : ''), [$campaignId, $clientId]);
+    $go = []; $skipped = 0;
+    foreach ($rows as $r) {
+        if ($r['opt'] === 'out') { $skipped++; continue; }
+        if (!$ids && function_exists('wa_error_explain') && wa_error_explain((string) $r['error_code'], (string) $r['error_title'])['action'] === 'never') { $skipped++; continue; }
+        $go[] = (int) $r['id'];
+    }
+    if (!$go) return ['n' => 0, 'skipped' => $skipped];
+    $in = implode(',', $go);
+    db_run("UPDATE campaign_messages SET status='queued', attempt_count=0, next_attempt_at=NULL, claimed_by=NULL, claimed_at=NULL,
+                   error_code=NULL, error_title=NULL, updated_at=NOW() WHERE id IN ($in)");
+    db_run("DELETE FROM send_attempts WHERE campaign_message_id IN ($in)");
+    db_run("UPDATE campaigns SET status='sending', completed_at=NULL, started_at=COALESCE(started_at,NOW()) WHERE id=? AND status IN ('completed','canceled','failed','sending','paused')", [$campaignId]);
+    campaign_refresh_counts($campaignId);
+    if (function_exists('trigger_worker')) trigger_worker();
+    return ['n' => count($go), 'skipped' => $skipped];
+}
+
+/** Delete a campaign and its per-person results. Not while it is sending — pause or cancel it first. */
+function campaign_delete(int $clientId, int $campaignId): array
+{
+    $camp = db_row("SELECT * FROM campaigns WHERE id=? AND client_id=?", [$campaignId, $clientId]);
+    if (!$camp) return ['ok' => false, 'error' => 'That campaign is not there any more.'];
+    if ($camp['status'] === 'sending') return ['ok' => false, 'error' => 'It is still sending — cancel it first, then delete it.'];
+    // Replies stay in the Inbox; only their link to the campaign goes.
+    try { db_run("DELETE FROM reply_events WHERE campaign_id=?", [$campaignId]); } catch (Throwable $e) {}
+    db_run("DELETE FROM campaigns WHERE id=? AND client_id=?", [$campaignId, $clientId]);   // campaign_messages and send_attempts cascade
+    return ['ok' => true, 'error' => ''];
+}
+
+/** Campaigns that finished but have messages queued again (a retry): back to sending, so the worker reads them. */
+function campaign_reopen_queued(int $clientId): int
+{
+    return db_run("UPDATE campaigns SET status='sending', completed_at=NULL
+                    WHERE client_id=? AND status IN ('completed','failed')
+                      AND id IN (SELECT campaign_id FROM campaign_messages WHERE client_id=? AND status='queued')", [$clientId, $clientId]);
+}

@@ -12,6 +12,7 @@ require __DIR__ . '/_init.php';
  *
  * Both used to be invisible: the message just stopped, and nothing said so.
  */
+require_once __DIR__ . '/../includes/campaign.php';
 $cid = (int) $CLIENT['id'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
@@ -27,6 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
                         AND campaign_id NOT IN (SELECT id FROM campaigns WHERE client_id=? AND channel='sms')", [$id, $cid, $cid]);
         if ($n) {
             db_run("DELETE FROM send_attempts WHERE campaign_message_id=?", [$id]);
+            campaign_reopen_queued($cid);
             trigger_worker();
         }
         json_out(['ok' => (bool) $n]);
@@ -53,6 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
             db_run("UPDATE campaign_messages SET status='queued', attempt_count=0, next_attempt_at=NULL,
                            claimed_by=NULL, claimed_at=NULL, error_code=NULL, error_title=NULL, updated_at=NOW()
                      WHERE id IN ($ph) AND client_id=?", array_merge($ids, [$cid]));
+            campaign_reopen_queued($cid);
             trigger_worker();
         }
         json_out(['ok' => true, 'n' => count($ids)]);
@@ -61,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
         $n = db_run("UPDATE campaign_messages SET status='queued', attempt_count=0, next_attempt_at=NULL,
                             claimed_by=NULL, claimed_at=NULL, updated_at=NOW()
                       WHERE client_id=? AND status='dead'", [$cid]);
-        if ($n) trigger_worker();
+        if ($n) { campaign_reopen_queued($cid); trigger_worker(); }
         json_out(['ok' => true, 'n' => $n]);
     }
     json_out(['ok' => false]);

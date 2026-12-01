@@ -19,6 +19,26 @@ $camp = db_row(
 );
 if (!$camp) { http_response_code(404); exit('Campaign not found.'); }
 
+/* ── Resend failed messages (all, or one), or delete the campaign ── */
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verify_csrf();
+    if (!can_write()) { flash('You can only view campaigns.', 'error'); redirect('report.php?id=' . $id); }
+    $a = (string) ($_POST['action'] ?? '');
+    if ($a === 'resend_failed' || $a === 'resend_one') {
+        $r = campaign_resend($cid, $id, $a === 'resend_one' ? [(int) ($_POST['msg'] ?? 0)] : null);
+        flash($r['n'] ? 'Sending ' . number_format($r['n']) . ' message' . ($r['n'] === 1 ? '' : 's') . ' again.'
+                        . ($r['skipped'] ? ' ' . number_format($r['skipped']) . ' left out: they opted out, or WhatsApp said those numbers cannot receive it.' : '')
+                      : ($r['skipped'] ? 'Nothing to resend — the ' . number_format($r['skipped']) . ' failed message(s) went to people who opted out or cannot receive WhatsApp messages.' : 'No failed messages to resend.'),
+              $r['n'] ? 'success' : 'error');
+        redirect('report.php?id=' . $id . ($a === 'resend_failed' ? '' : '&status=failed'));
+    }
+    if ($a === 'delete') {
+        $r = campaign_delete($cid, $id);
+        if ($r['ok']) { flash('Campaign "' . $camp['name'] . '" deleted.'); redirect('campaigns.php'); }
+        flash($r['error'], 'error'); redirect('report.php?id=' . $id);
+    }
+}
+
 /* ── CSV export of per-message results ── */
 if (($_GET['export'] ?? '') === '1') {
     $exF = ['sent' => "status IN ('sent','delivered','read')", 'delivered' => "status IN ('delivered','read')", 'read' => "status='read'",
@@ -97,6 +117,16 @@ $actions = ($isFiltered
         . '<a class="btn btn-ghost btn-sm" href="report.php?id=' . $id . '&export=1" title="Every message of this campaign, ignoring the filter">Export all (' . number_format($allTotal) . ')</a>'
         : '<a class="btn btn-ghost btn-sm" href="report.php?id=' . $id . '&export=1">Export CSV (' . number_format($allTotal) . ')</a>')
     . '<a class="btn btn-ghost btn-sm" href="campaigns.php">← Campaigns</a>';
+/* Resend: every failed message that can still arrive. */
+$canResend = can_write() && ($camp['channel'] ?? 'whatsapp') !== 'sms';
+$failedN = 0;
+if ($canResend) foreach (db_all("SELECT m.error_code, m.error_title, COALESCE(c.opt_in_status,'in') opt FROM campaign_messages m LEFT JOIN contacts c ON c.id=m.contact_id
+                                  WHERE m.campaign_id=? AND m.status IN ('failed','dead')", [$id]) as $fr_)
+    if ($fr_['opt'] !== 'out' && wa_error_explain((string) $fr_['error_code'], (string) $fr_['error_title'])['action'] !== 'never') $failedN++;   // the ones a resend can deliver
+if ($failedN) $actions = '<form method="post" style="display:inline;margin:0" onsubmit="return confirm(\'Send the ' . $failedN . ' failed message(s) of this campaign again? Each costs a credit again.\')">' . csrf_field()
+    . '<input type="hidden" name="action" value="resend_failed"><button class="btn btn-primary btn-sm">↻ Resend failed (' . number_format($failedN) . ')</button></form>' . $actions;
+if (can_write() && $camp['status'] !== 'sending') $actions .= '<form method="post" style="display:inline;margin:0" onsubmit="return confirm(\'Delete this campaign and its report? Replies stay in the Inbox. This cannot be undone.\')">' . csrf_field()
+    . '<input type="hidden" name="action" value="delete"><button class="btn btn-ghost btn-sm" style="color:var(--danger)">Delete</button></form>';
 client_header('Report · ' . $camp['name'], 'campaigns', $CLIENT);
 ?>
 <div class="page-head">
@@ -266,7 +296,11 @@ if ($failReasons): ?>
           <td style="font-size:12.5px;max-width:260px"><?php if (!empty($m['last_reply'])): [$rk, $rb] = explode('|', (string) $m['last_reply'], 2) + ['', '']; ?>
             <a href="inbox.php?contact=<?= (int) $m['contact_id'] ?>" title="Open the conversation"><?= $rk === 'button' ? '<span class="pill blue">button</span> ' : ($rk === 'stop' ? '<span class="pill red">opted out</span> ' : '') ?><?= e(mb_strimwidth($rb, 0, 60, '…')) ?></a><?= (int) $m['reply_n'] > 1 ? ' <span class="text-muted">+' . ((int) $m['reply_n'] - 1) . '</span>' : '' ?>
           <?php else: ?><span class="text-muted">—</span><?php endif; ?></td>
-          <td class="text-muted" style="font-size:12px"><?= e((string) ($m['error_title'] ?? '')) ?></td>
+          <td class="text-muted" style="font-size:12px"><?= e((string) ($m['error_title'] ?? '')) ?>
+            <?php if ($canResend && in_array($m['status'], ['failed', 'dead', 'review'], true)): ?>
+              <form method="post" style="display:inline;margin:0"<?= $m['status'] === 'review' ? ' onsubmit="return confirm(\'WhatsApp never confirmed whether this one arrived. Send it again anyway?\')"' : '' ?>><?= csrf_field() ?><input type="hidden" name="action" value="resend_one"><input type="hidden" name="msg" value="<?= (int) $m['id'] ?>">
+                <button class="btn-link" style="font-size:12px">Resend</button></form>
+            <?php endif; ?></td>
         </tr>
       <?php endforeach; ?>
       </tbody>

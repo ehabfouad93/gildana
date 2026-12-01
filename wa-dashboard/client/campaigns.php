@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/_init.php';
 
 $cid = (int) $CLIENT['id'];
+require_once __DIR__ . '/../includes/campaign.php';
 
 /* ── AJAX status actions ── */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
@@ -26,6 +27,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
         // Drop still-queued messages so they never send.
         db_run("UPDATE campaign_messages SET status='failed', error_code='canceled', error_title='Campaign canceled', updated_at=NOW() WHERE campaign_id=? AND status IN ('queued','sending')", [$id]);
         json_out(['ok' => true]);
+    }
+    if ($a === 'delete') {
+        if (!can_write()) json_out(['ok' => false, 'error' => 'You can only view campaigns.']);
+        $r = campaign_delete($cid, $id);
+        json_out(['ok' => $r['ok'], 'error' => $r['error']]);
     }
     json_out(['ok' => false, 'error' => 'invalid transition']);
 }
@@ -114,6 +120,9 @@ $pc = fn(int $n, int $of) => $of > 0 ? round(100 * $n / $of) . '%' : '—';
             <?php endif; ?>
             <?php if (in_array($c['status'], ['sending', 'scheduled', 'paused'], true)): ?>
               <button class="btn-link" style="color:var(--danger)" onclick="if(confirm('Cancel this campaign? Unsent messages will not go out.'))act('cancel',<?= (int) $c['id'] ?>)">Cancel</button>
+            <?php endif; ?>
+            <?php if ($c['status'] !== 'sending' && can_write()): ?>
+              <button class="btn-link" style="color:var(--danger)" title="Delete this campaign and its report" onclick="if(confirm('Delete this campaign and its report? Replies stay in the Inbox. This cannot be undone.'))act('delete',<?= (int) $c['id'] ?>)">Delete</button>
             <?php endif; ?>
           </td>
         </tr>
