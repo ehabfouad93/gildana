@@ -11,7 +11,7 @@ require_once __DIR__ . '/../includes/ads.php';
 $cid = (int) $CLIENT['id'];
 $P   = viz_period($_GET, '90d');
 $smsTab = can_use('sms') && db_has_column('clients', 'sms_rate');
-$tab = in_array($_GET['tab'] ?? '', array_merge(['campaigns', 'templates', 'automations', 'ads'], $smsTab ? ['sms'] : []), true) ? (string) $_GET['tab'] : 'campaigns';
+$tab = in_array($_GET['tab'] ?? '', array_merge(['campaigns', 'templates', 'automations', 'ads', 'adcamp'], $smsTab ? ['sms'] : []), true) ? (string) $_GET['tab'] : 'campaigns';
 $cmp = viz_prev_words($P);
 $pct = fn($n, $d) => (float) $d > 0 ? round(100 * (float) $n / (float) $d, 1) : null;
 
@@ -54,15 +54,52 @@ if ($tab === 'campaigns') {
     $bySrc = stats_sms_by($cid, $P['start'], $P['end'], 'source');
     $bySender = stats_sms_by($cid, $P['start'], $P['end'], 'sender');
     $smsFails = stats_sms_by($cid, $P['start'], $P['end'], 'error_title');
+} elseif ($tab === 'adcamp') {
+    /* Leads from Meta ads by campaign / ad set / ad: everyone labelled from a comment, a message,
+       a click-to-WhatsApp ad or an m.me link in this period, counted once per row. */
+    require_once __DIR__ . '/../includes/campaign_labels.php';
+    $lvl = in_array($_GET['by'] ?? '', ['campaign', 'adset', 'ad'], true) ? (string) $_GET['by'] : 'campaign';
+    $ready = cl_ready();
+    $grp = ['campaign' => "COALESCE(NULLIF(s.campaign_id,''), CONCAT('label:', s.label))", 'adset' => "COALESCE(NULLIF(s.adset_id,''), CONCAT('label:', s.label))", 'ad' => "COALESCE(NULLIF(s.ad_id,''), CONCAT('label:', s.label))"][$lvl];
+    $nm = ['campaign' => "MAX(COALESCE(m.campaign_name, s.label))", 'adset' => "MAX(COALESCE(m.adset_name, s.label))", 'ad' => "MAX(COALESCE(m.ad_name, s.label))"][$lvl];
+    $acRows = $ready ? db_all("SELECT $grp k, $nm name, MAX(m.campaign_name) campaign, COUNT(DISTINCT s.contact_id) leads,
+                                      SUM(s.kind='comment') comments, SUM(s.kind='message') messages, SUM(s.kind='ctwa') whatsapp, SUM(s.kind='ref') links,
+                                      SUM(s.kind='comment' AND sc.replied_private=1) replied
+                                 FROM contact_sources s
+                                 LEFT JOIN meta_ad_map m ON m.client_id=s.client_id AND m.ad_id=s.ad_id
+                                 LEFT JOIN social_comments sc ON sc.client_id=s.client_id AND sc.comment_id=s.comment_id
+                                WHERE s.client_id=? AND s.created_at BETWEEN ? AND ? GROUP BY k ORDER BY leads DESC", [$cid, $P['start'], $P['end']]) : [];
+    $acPrev = $ready ? (int) db_val("SELECT COUNT(DISTINCT contact_id) FROM contact_sources WHERE client_id=? AND created_at BETWEEN ? AND ?", [$cid, $P['prev_start'], $P['prev_end']]) : 0;
+    $acLeads = $ready ? (int) db_val("SELECT COUNT(DISTINCT contact_id) FROM contact_sources WHERE client_id=? AND created_at BETWEEN ? AND ?", [$cid, $P['start'], $P['end']]) : 0;
+    $acCom = array_sum(array_map(fn($r) => (int) $r['comments'], $acRows)); $acRep = array_sum(array_map(fn($r) => (int) $r['replied'], $acRows));
+    $bk = viz_buckets($P);
+    $acSeries = viz_fill($bk, $ready ? db_all("SELECT " . viz_bucket_sql('created_at', $P['bucket']) . " b, COUNT(DISTINCT contact_id) n FROM contact_sources
+                                                  WHERE client_id=? AND created_at BETWEEN ? AND ? GROUP BY b", [$cid, $P['start'], $P['end']]) : []);
+    if (($_GET['export'] ?? '') === 'csv') {
+        // One row per lead and source, by day — the detail behind the table.
+        $det = $ready ? db_all("SELECT DATE(s.created_at) day, s.kind, s.platform, s.label, m.campaign_name, m.adset_name, m.ad_name, s.campaign_id, s.adset_id, s.ad_id, s.ref,
+                                       c.name, c.phone_e164, c.ig_username, sc.body comment, sc.replied_private
+                                  FROM contact_sources s JOIN contacts c ON c.id=s.contact_id
+                                  LEFT JOIN meta_ad_map m ON m.client_id=s.client_id AND m.ad_id=s.ad_id
+                                  LEFT JOIN social_comments sc ON sc.client_id=s.client_id AND sc.comment_id=s.comment_id
+                                 WHERE s.client_id=? AND s.created_at BETWEEN ? AND ? ORDER BY s.created_at", [$cid, $P['start'], $P['end']]) : [];
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="ad-leads-' . $P['from'] . '-' . $P['to'] . '.csv"');
+        echo "\xEF\xBB\xBF" . implode(',', array_map('csv_cell', ['Day', 'Source', 'Platform', 'Label', 'Campaign', 'Ad set', 'Ad', 'Campaign ID', 'Ad set ID', 'Ad ID', 'm.me ref', 'Name', 'Phone', 'Instagram', 'Comment', 'Private reply sent'])) . "\n";
+        foreach ($det as $d) echo implode(',', array_map('csv_cell', [(string) $d['day'], (string) $d['kind'], (string) $d['platform'], (string) $d['label'], (string) $d['campaign_name'], (string) $d['adset_name'],
+            (string) $d['ad_name'], (string) $d['campaign_id'], (string) $d['adset_id'], (string) $d['ad_id'], (string) $d['ref'], (string) $d['name'], (string) $d['phone_e164'],
+            (string) $d['ig_username'], (string) $d['comment'], $d['replied_private'] === null ? '' : ((int) $d['replied_private'] ? 'yes' : 'no')])) . "\n";
+        exit;
+    }
 } else {
     $ads = ads_list($cid);
 }
 
 client_header('Reports', 'reports', $CLIENT);
-page_head('Reports', $tab === 'campaigns' ? '<a class="btn btn-ghost btn-sm" href="?' . e(http_build_query(['tab' => 'campaigns', 'export' => 'csv', 'p' => $P['key'], 'from' => $P['from'], 'to' => $P['to']])) . '">Export CSV</a>' : '');
+page_head('Reports', in_array($tab, ['campaigns', 'adcamp'], true) ? '<a class="btn btn-ghost btn-sm" href="?' . e(http_build_query(['tab' => $tab, 'export' => 'csv', 'p' => $P['key'], 'from' => $P['from'], 'to' => $P['to']])) . '">Export CSV</a>' : '');
 ?>
 <nav class="dv-tabs" aria-label="Report sections">
-  <?php foreach (['campaigns' => 'Campaigns', 'templates' => 'Templates', 'automations' => 'Automations'] + ($smsTab ? ['sms' => 'SMS'] : []) + ['ads' => 'Ads'] as $k => $l): ?>
+  <?php foreach (['campaigns' => 'Campaigns', 'templates' => 'Templates', 'automations' => 'Automations'] + ($smsTab ? ['sms' => 'SMS'] : []) + ['adcamp' => 'Ad campaigns', 'ads' => 'WhatsApp ads'] as $k => $l): ?>
     <a href="?<?= e(http_build_query(['tab' => $k, 'p' => $P['key'], 'from' => $P['key'] === 'custom' ? $P['from'] : '', 'to' => $P['key'] === 'custom' ? $P['to'] : ''])) ?>" class="<?= $tab === $k ? 'on' : '' ?>"<?= $tab === $k ? ' aria-current="page"' : '' ?>><?= $l ?></a>
   <?php endforeach; ?>
 </nav>
@@ -162,6 +199,33 @@ page_head('Reports', $tab === 'campaigns' ? '<a class="btn btn-ghost btn-sm" hre
         [['runs', 'Started', 1], ['done', 'Finished', 3]], ['sub' => 'note', 'max_rows' => 20, 'empty' => 'No automation runs in this period.']),
       'Open one for its step-by-step report.', 'flow-bars') ?>
   </div>
+
+<?php elseif ($tab === 'adcamp'): ?>
+  <div class="viz-kpis">
+    <?= viz_kpi('Leads from ads', $acLeads, $acPrev, ['compare' => $cmp, 'spark' => $acSeries]) ?>
+    <?= viz_kpi('Comments on ads', $acCom, null, ['sub' => 'people who commented']) ?>
+    <?= viz_kpi('Got a private reply', $pct($acRep, $acCom), null, ['fmt' => 'pct', 'sub' => number_format($acRep) . ' of ' . number_format($acCom) . ' comments']) ?>
+  </div>
+  <?= viz_card('Leads from ads over time', viz_trend(array_values($bk), [['label' => 'Leads', 'values' => $acSeries, 'slot' => 1]],
+        ['aria' => 'Leads from Meta ads', 'x_label' => ucfirst($P['bucket']), 'empty' => 'No leads from ads in this period.']),
+      'Everyone who commented on an ad, wrote from one, tapped a click-to-WhatsApp ad or an m.me link — by the ' . $P['bucket'] . ' they came.', 'ac-trend') ?>
+  <div class="card card-flush" style="margin-top:16px">
+    <div class="row-between" style="padding:14px 22px;flex-wrap:wrap;gap:8px"><h2 style="border:0;padding:0;margin:0">By <?= ['campaign' => 'campaign', 'adset' => 'ad set', 'ad' => 'ad'][$lvl] ?></h2>
+      <nav class="seg"><?php foreach (['campaign' => 'Campaign', 'adset' => 'Ad set', 'ad' => 'Ad'] as $k => $l): ?><a class="btn btn-sm <?= $lvl === $k ? 'btn-primary' : 'btn-ghost' ?>" href="?<?= e(http_build_query(['tab' => 'adcamp', 'by' => $k, 'p' => $P['key'], 'from' => $P['from'], 'to' => $P['to']])) ?>"><?= $l ?></a><?php endforeach; ?></nav></div>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th><?= ['campaign' => 'Campaign', 'adset' => 'Ad set', 'ad' => 'Ad'][$lvl] ?></th><th class="num">Leads</th><th class="num">Comments</th><th class="num">Private replies</th><th class="num">Messages</th><th class="num">WhatsApp</th><th class="num">m.me links</th></tr></thead>
+      <tbody>
+      <?php if (!$acRows): ?><tr><td colspan="7"><div class="empty">No leads from ads in this period. Connect an ad account in <a href="social.php#campaign-labels">Settings → Facebook &amp; Instagram</a>.</div></td></tr><?php endif; ?>
+      <?php foreach ($acRows as $r): $lab = str_starts_with((string) $r['k'], 'label:') ? substr((string) $r['k'], 6) : ''; ?>
+        <tr><td><a href="contacts.php?tag=<?= e(urlencode($lab !== '' ? $lab : (string) $r['name'])) ?>"><strong><?= e((string) ($r['name'] ?: $lab)) ?></strong></a>
+              <?php if ($lvl !== 'campaign' && $r['campaign']): ?><br><small class="text-muted"><?= e((string) $r['campaign']) ?></small><?php endif; ?></td>
+          <td class="num"><strong><?= (int) $r['leads'] ?></strong></td><td class="num"><?= (int) $r['comments'] ?></td>
+          <td class="num"><?= (int) $r['comments'] ? (int) $r['replied'] . ' <small class="text-muted">(' . ($pct($r['replied'], $r['comments']) ?? 0) . '%)</small>' : '—' ?></td>
+          <td class="num"><?= (int) $r['messages'] ?></td><td class="num"><?= (int) $r['whatsapp'] ?></td><td class="num"><?= (int) $r['links'] ?></td></tr>
+      <?php endforeach; ?>
+      </tbody></table></div>
+  </div>
+  <p class="text-muted" style="font-size:12.5px;margin-top:10px">A person counts once per campaign; someone who comes back from a second campaign is counted in both, and keeps the first as their source. Export CSV has every lead by day.</p>
 
 <?php elseif ($tab === 'sms'):
   $srcName = ['campaign' => 'Campaigns', 'api' => 'API', 'crm' => 'CRM', 'automation' => 'Automations', 'alert' => 'Alerts to the team', 'test' => 'Tests', 'manual' => 'Typed']; ?>

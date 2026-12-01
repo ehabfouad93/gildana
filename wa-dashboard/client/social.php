@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/_init.php';
 require_once __DIR__ . '/../includes/social_connect.php';
+require_once __DIR__ . '/../includes/campaign_labels.php';
 
 /**
  * Facebook & Instagram: connect the Page once, then choose what arrives — Messenger and Instagram
@@ -35,6 +36,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'socia
     }
     $_SESSION['ig_check'] = $res ?: [['page' => '', 'checks' => [['ok' => false, 'what' => 'A Page with Instagram switched on', 'detail' => 'Switch on Instagram messages or comments for a Page first.']]]];
     redirect('social.php#igcheck');
+}
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_POST['action'] ?? ''), 'cl_')) {
+    verify_csrf();
+    if (!$isAdmin) { flash('Only an account Admin can change campaign labels.', 'error'); redirect('social.php#campaign-labels'); }
+    $r = cl_card_handle($cid, $_POST);
+    if ($r) flash($r[0], $r[1]);
+    redirect('social.php#campaign-labels');
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_POST['action'] ?? ''), 'ads_')) {
     verify_csrf();
@@ -240,5 +248,5 @@ if ($isAdmin && $free): ?>
   <div class="alert success">All set. New Messenger and Instagram messages appear in the <a href="inbox.php">Inbox</a><?= client_has_channel($CLIENT, 'fb_comments') || client_has_channel($CLIENT, 'ig_comments') ? '; comments on the <a href="comments.php">Comments</a> page' : '' ?>. Automations can start from them too (Automations → Trigger).</div>
 <?php endif; ?>
 <?php endif; ?>
-<?php if ($isAdmin) echo meta_ads_card($cid); ?>
+<?php if ($isAdmin) { echo cl_card($cid); echo meta_ads_card($cid); } ?>
 <?php layout_footer(); ?>

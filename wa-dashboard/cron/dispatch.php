@@ -475,6 +475,9 @@ try {
             // and comments arrive even while Meta's webhooks are not reaching us.
             if (!function_exists('social_sync_due')) require_once __DIR__ . '/../includes/social_sync.php';
             $socialIn = social_sync_due((int) config('social_sync_seconds', 120));
+            // Campaign labels: re-read each account's ads every few hours, and retry failed campaign replies once.
+            try { require_once __DIR__ . '/../includes/campaign_labels.php'; cl_tick(); cl_retry_failed(); }
+            catch (Throwable $e) { out('Campaign labels: ' . $e->getMessage()); }
             // Lead-form safety net: re-read connected forms for leads Meta never announced.
             // Throttled per form inside meta_poll(), so this is cheap on most passes.
             $formLeads = function_exists('meta_poll') ? meta_poll()['imported'] : 0;

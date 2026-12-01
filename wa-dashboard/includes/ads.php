@@ -76,6 +76,13 @@ function ads_record(int $clientId, int $contactId, array $referral): string
             // account's ad spend is read from Meta. A post or a page link is not an ad.
             if (function_exists('crm_set_origin')) crm_set_origin($contactId, $type === 'ad' ? ['meta_ad_id' => $sourceId, 'platform' => 'whatsapp_ad'] : []);
         }
+        // The campaign label, like a comment or a Messenger click from the same ad.
+        if ($contactId > 0 && $type === 'ad') {
+            require_once __DIR__ . '/campaign_labels.php';
+            if (cl_ready() && ($client = db_row("SELECT * FROM clients WHERE id=?", [$clientId]))) {
+                cl_apply($client, $contactId, 'ctwa', cl_ad_for($clientId, ['ad_id' => $sourceId]), ['platform' => 'whatsapp']);
+            }
+        }
     } catch (Throwable $e) {
         // Attribution is worth having, not worth dropping an inbound message for. The
         // conversation still runs; only the reporting loses this one click.

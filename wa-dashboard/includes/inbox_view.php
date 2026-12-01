@@ -65,6 +65,9 @@ if (isset($CLIENT['id'])) { require_once __DIR__ . '/webchat.php'; if (webchat_r
   .ib-addlead{white-space:nowrap}
   .ib-badge{background:var(--brand,#7C3AED);color:#fff;border-radius:10px;font-size:11px;padding:1px 7px;font-weight:600}
   .ib-chat{flex:1;display:flex;flex-direction:column;position:relative;background:var(--chat-bg,#efe7dd)}
+  .ib-src{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.ib-src:empty{display:none}
+  .ib-srcchip{font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(124,58,237,.10);color:var(--accent,#7c3aed);font-weight:600;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ib-srcchip.first{background:rgba(22,163,74,.12);color:#15803d}
   .ib-chat-h{padding:12px 16px;background:var(--surface,#fff);border-bottom:1px solid var(--line,rgba(var(--ink-rgb,13,19,33),.10));display:flex;align-items:center;gap:10px}
   .ib-body{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:6px}
   .ib-b{max-width:74%;padding:7px 11px;border-radius:9px;font-size:13.5px;line-height:1.35;white-space:pre-wrap;word-wrap:break-word;box-shadow:0 1px .5px rgba(0,0,0,.08)}
@@ -218,7 +221,7 @@ if (isset($CLIENT['id'])) { require_once __DIR__ . '/webchat.php'; if (webchat_r
     <div class="ib-chat-h" id="ib-head" style="display:none">
       <button type="button" class="ib-back" id="ib-back" aria-label="Back to conversations">&#8592;</button>
       <div class="ib-av" id="ib-hav"></div>
-      <div><div class="nm" id="ib-hname"></div><div class="pv" id="ib-hphone"></div></div>
+      <div style="min-width:0"><div class="nm" id="ib-hname"></div><div class="pv" id="ib-hphone"></div><div class="ib-src" id="ib-hsrc"></div></div>
       <div style="margin-inline-start:auto;display:flex;align-items:center;gap:8px">
         <?php
           // The owner picker: Admins only, and only where the account has the CRM.
@@ -354,7 +357,7 @@ function openThread(id,name,phone,line){
   ibCur=id; ibLine=(line===undefined?null:line); ibFrom=null; ibFromPicked=false; ibFromList=[]; ibLast=0; el('ib-body').innerHTML='';
   document.querySelector('.ib-wrap').classList.add('chatting');   // phones: show the chat pane
   el('ib-head').style.display='flex'; el('ib-foot').style.display='block';
-  el('ib-hav').textContent=initials(name||phone); el('ib-hname').textContent=name||(phone?'+'+phone:''); el('ib-hphone').textContent=phone?'+'+phone:'';
+  el('ib-hav').textContent=initials(name||phone); el('ib-hname').textContent=name||(phone?'+'+phone:''); el('ib-hphone').textContent=phone?'+'+phone:''; el('ib-hsrc').innerHTML='';
   ibCh=''; ibChPicked=false; el('ib-addlead').hidden=true; el('ib-optin').hidden=true;
   document.querySelectorAll('.ib-th').forEach(e=>e.classList.remove('active'));
   pollThread(); loadThreads();
@@ -363,6 +366,8 @@ async function pollThread(){
   if(!ibCur) return;
   const r = await fetch(IB_URL+IB_SEP+'ajax=thread&contact='+ibCur+'&after='+ibLast+(ibLine!==null?'&line='+encodeURIComponent(ibLine):'')); const d = await r.json();
   if(!d.ok) return;
+  // The ad campaign they came from, and its labels: shown to whoever picks up the chat.
+  if (d.source) el('ib-hsrc').innerHTML = d.source.map((x,i)=>`<span class="ib-srcchip${i?'':' first'}" title="${i?'Campaign label':'Came from this campaign'}">${i?'':'📣 '}${esc(x)}</span>`).join('');
   if (d.line_label) el('ib-hphone').textContent = (d.phone ? '+'+d.phone+' · ' : (d.no_number ? 'Number hidden by WhatsApp · ' : '')) + 'on ' + d.line_label;
   else if (d.no_number) el('ib-hphone').textContent = 'Number hidden by WhatsApp';
   if (d.line_state && d.line_state !== 'connected') el('ib-hphone').textContent += d.line_state === 'removed' ? ' · removed number' : ' · not connected';

@@ -2106,3 +2106,13 @@ a.viz-kpi:hover { border-color: var(--brand); }
 .sc-checks li.warn .sc-ck { background: #d97706; }
 .ads-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
 .ads-way { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 12px; margin: 0; border: 1px solid var(--line); border-radius: 12px; font-size: 13px; }
+/* Ad campaigns & labels */
+.cl-list { display: grid; gap: 8px; margin-top: 12px; }
+.cl-camp { border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; }
+.cl-camp > summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; padding: 10px 0; cursor: pointer; list-style: none; }
+.cl-camp > summary::-webkit-details-marker { display: none; }
+.cl-name, .cl-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
+.cl-tag { padding: 2px 8px; border-radius: 999px; background: var(--tint-accent, rgba(124,58,237,.1)); color: var(--accent, #7c3aed); font-size: 12px; font-weight: 600; }
+.cl-form { padding: 4px 0 12px; display: grid; gap: 6px; }
+.cl-defaults { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); display: grid; gap: 6px; }
+.cl-form > button, .cl-defaults > button { justify-self: start; }

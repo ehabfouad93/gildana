@@ -278,6 +278,12 @@ function social_inbound_event(array $page, string $platform, array $ev): string
     // Agreed (or stopped agreeing) to receive offers — Marketing Messages.
     if (isset($ev['optin'])) return function_exists('social_optin_event') ? social_optin_event($client, $page, $sender, (array) $ev['optin']) : 'optin';
 
+    // Someone opened the chat from an ad or an m.me link without writing yet: label them, log nothing.
+    if (!$msg && !isset($ev['postback']) && !empty($ev['referral'])) {
+        [$rc] = social_contact($client, $page, $platform, $sender, (string) ($ev['_name'] ?? ''));
+        social_label_referral($client, $page, (int) $rc['id'], $platform, (array) $ev['referral']);
+        return 'referral';
+    }
     $mid = (string) ($msg['mid'] ?? ($ev['postback']['mid'] ?? ''));
     if ($mid !== '' && db_val("SELECT 1 FROM messages WHERE client_id=? AND ext_id=? LIMIT 1", [(int) $client['id'], $mid])) return 'duplicate';
 
@@ -323,6 +329,7 @@ function social_inbound_event(array $page, string $platform, array $ev): string
     if ($referral && function_exists('crm_set_origin')) {
         crm_set_origin((int) $contact['id'], ['platform' => $platform, 'meta_ad_id' => (string) ($referral['ad_id'] ?? '')]);
     }
+    social_label_referral($client, $page, (int) $contact['id'], $platform, $referral);
 
     // STOP opt-out, the same words as WhatsApp.
     if (preg_match('/^(STOP|UNSUBSCRIBE|إلغاء|الغاء|توقف)\b/u', mb_strtoupper($text))) {
@@ -334,6 +341,19 @@ function social_inbound_event(array $page, string $platform, array $ev): string
             'text' => $text, 'button_id' => $payload, 'trigger' => $trigger, 'referral' => $referral, 'page_id' => (string) $page['page_id']]);
     }
     return $isNew ? 'new_contact' : 'logged';
+}
+
+/** A message from an ad (its ad id) or an m.me link (its ref): the campaign label on the person. */
+function social_label_referral(array $client, array $page, int $contactId, string $platform, array $referral): void
+{
+    if (!$referral) return;
+    require_once __DIR__ . '/campaign_labels.php';
+    if (!cl_ready()) return;
+    $adId = (string) ($referral['ad_id'] ?? '');
+    $ref  = trim((string) ($referral['ref'] ?? ''));
+    $extra = ['platform' => $platform, 'page' => $page];
+    if ($adId !== '') cl_apply($client, $contactId, 'message', cl_ad_for((int) $client['id'], ['ad_id' => $adId]), $extra);
+    if ($ref !== '') cl_apply($client, $contactId, 'ref', null, $extra + ['ref' => $ref]);
 }
 
 /** A new Messenger / Instagram person becomes a lead, when the account has switched that on. */
@@ -495,12 +515,26 @@ function social_comment_event(array $page, string $platform, array $v): string
     if ($quiet) return 'history';
     $cm = db_row("SELECT * FROM social_comments WHERE id=?", [$id]);
 
+    /* A comment on an ad: which campaign it came from, as a label on the person (also when the
+       comment ends up hidden — they still came from that ad). */
+    $ad = null; $onAd = false;
+    if ($contactId) {
+        require_once __DIR__ . '/campaign_labels.php';
+        if (cl_ready()) {
+            $ad = cl_comment_ad($clientId, $platform, $postId, $v);
+            $onAd = $ad !== null || cl_post_is_ad($clientId, $platform, $postId, $v);
+            if ($onAd) cl_apply($client, $contactId, 'comment', $ad, ['platform' => $platform === 'ig' ? 'instagram' : 'facebook', 'comment_id' => $cid, 'page' => $page]);
+        }
+    }
+
     if (social_moderate($client, $cm)) return 'moderated';
     social_reply_rules($client, $cm);
     $cm = db_row("SELECT * FROM social_comments WHERE id=?", [$id]);
     if ($contactId && function_exists('automation_handle_comment')) {
         automation_handle_comment($client, $cm, db_row("SELECT * FROM contacts WHERE id=?", [$contactId]));
     }
+    // Nothing above sent the one private reply Meta allows: the campaign's own reply does.
+    if ($onAd) cl_comment_reply($client, db_row("SELECT * FROM social_comments WHERE id=?", [$id]) ?: $cm, $ad);
     if (function_exists('push_queue_client')) push_queue_client($clientId);
     return 'stored';
 }
