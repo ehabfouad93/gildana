@@ -101,6 +101,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('settings.php#apps');
     }
 
+    if ($action === 'save_email') {
+        setting_set('email_per_credit', (string) max(1, min(1000, (int) ($_POST['email_per_credit'] ?? 1))));
+        flash('Email pricing saved.');
+        redirect('settings.php#email');
+    }
+
     if ($action === 'save_meta') {
         setting_set('meta_app_id', preg_replace('/\D+/', '', (string) ($_POST['meta_app_id'] ?? '')));
         $sec = trim((string) ($_POST['meta_app_secret'] ?? ''));
@@ -455,6 +461,14 @@ if ($ok):  ?><div class="alert success"><?= e($ok) ?></div><?php endif; ?>
     </div>
     <button type="submit" class="btn btn-primary">Save</button>
   </form>
+</div>
+
+<div class="card" id="email">
+  <h2>Email campaigns</h2>
+  <p class="text-muted" style="font-size:12.5px;margin:-6px 0 12px">Clients send from their own mail server (Settings → Email on their side). Here: what an email costs them.</p>
+  <form method="post" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><?= csrf_field() ?><input type="hidden" name="action" value="save_email">
+    <div class="field" style="margin:0"><span class="lbl">Emails per 1 credit</span><input type="number" min="1" max="1000" name="email_per_credit" value="<?= e(setting_get('email_per_credit') ?: '1') ?>"></div>
+    <button class="btn btn-primary btn-sm">Save</button></form>
 </div>
 
 <div class="card">

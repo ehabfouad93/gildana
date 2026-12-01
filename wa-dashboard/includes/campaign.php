@@ -258,13 +258,15 @@ function campaign_resend(int $clientId, int $campaignId, ?array $ids = null): ar
     $camp = db_row("SELECT * FROM campaigns WHERE id=? AND client_id=?", [$campaignId, $clientId]);
     if (!$camp || ($camp['channel'] ?? 'whatsapp') === 'sms') return ['n' => 0, 'skipped' => 0];
     $statuses = $ids ? "('failed','dead','review')" : "('failed','dead')";
-    $rows = db_all("SELECT m.id, m.error_code, m.error_title, COALESCE(c.opt_in_status,'in') opt
+    $rows = db_all("SELECT m.id, m.error_code, m.error_title, COALESCE(c.opt_in_status,'in') opt, c.email_status
                       FROM campaign_messages m LEFT JOIN contacts c ON c.id=m.contact_id
                      WHERE m.campaign_id=? AND m.client_id=? AND m.status IN $statuses"
                    . ($ids ? " AND m.id IN (" . implode(',', array_map('intval', $ids) ?: [0]) . ")" : ''), [$campaignId, $clientId]);
     $go = []; $skipped = 0;
     foreach ($rows as $r) {
         if ($r['opt'] === 'out') { $skipped++; continue; }
+        // Email: an address that bounced or unsubscribed is never mailed again.
+        if (($camp['channel'] ?? '') === 'email' && (!empty($r['email_status']) || $r['error_code'] === 'bounce')) { $skipped++; continue; }
         if (!$ids && function_exists('wa_error_explain') && wa_error_explain((string) $r['error_code'], (string) $r['error_title'])['action'] === 'never') { $skipped++; continue; }
         $go[] = (int) $r['id'];
     }

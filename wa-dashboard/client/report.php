@@ -18,6 +18,7 @@ $camp = db_row(
       WHERE c.id=? AND c.client_id=?", [$id, $cid]
 );
 if (!$camp) { http_response_code(404); exit('Campaign not found.'); }
+if (($camp['channel'] ?? '') === 'email') redirect('email_report.php?id=' . $id);    // its own report: opens, clicks, bounces
 
 /* ── Resend failed messages (all, or one), or delete the campaign ── */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

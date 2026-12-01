@@ -125,6 +125,12 @@ try {
     $waOnly = db_has_column('campaigns', 'channel') ? " AND c.channel='whatsapp'" : '';   // social and SMS campaigns send above
     [$sSent, $sFailed] = social_campaign_dispatch($workerId);
     if ($sSent || $sFailed) out("Messenger/Instagram campaigns: {$sSent} sent, {$sFailed} failed.");
+    // Email campaigns: through each account's own SMTP server.
+    try {
+        require_once __DIR__ . '/../includes/email.php';
+        [$eSent, $eFailed] = email_campaign_dispatch($workerId);
+        if ($eSent || $eFailed) out("Email campaigns: {$eSent} sent, {$eFailed} failed.");
+    } catch (Throwable $e) { out('Email campaigns: ' . $e->getMessage()); }
     // SMS: campaigns, API batches and anything queued for later, through each client's gateway.
     if (sms_ready()) {
         sms_campaigns_promote();

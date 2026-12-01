@@ -100,6 +100,7 @@ $campaigns = db_all(
 
 $actions = '<a class="btn btn-primary btn-sm" href="campaign_new.php">+ New Campaign</a>';
 if (can_use('sms')) $actions = '<a class="btn btn-ghost btn-sm" href="sms.php">+ SMS</a>' . $actions;
+if (can_use('email')) $actions = '<a class="btn btn-ghost btn-sm" href="email_campaign_new.php">+ Email</a>' . $actions;
 if (client_has_channel($CLIENT, 'messenger') || client_has_channel($CLIENT, 'instagram')) {
     $actions = '<a class="btn btn-ghost btn-sm" href="campaign_social.php">+ Messenger / Instagram</a>' . $actions;
 }
@@ -152,7 +153,7 @@ $pc = fn(int $n, int $of) => $of > 0 ? round(100 * $n / $of) . '%' : '—';
         <tr data-status="<?= e((string) $c['status']) ?>" data-failed="<?= ($c['channel'] ?? 'whatsapp') === 'sms' ? 0 : (int) $c['failed_count'] ?>">
           <td><input type="checkbox" class="ck-camp" value="<?= (int) $c['id'] ?>" aria-label="Select <?= e((string) $c['name']) ?>" onchange="cPick()"></td>
           <td><strong><?= e((string) $c['name']) ?></strong></td>
-          <td class="text-muted"><?php if (($c['channel'] ?? '') === 'sms'): ?><span class="pill gray">SMS</span> <?= e(mb_strimwidth((string) $c['body_text'], 0, 40, '…')) ?><?php elseif (in_array($c['channel'] ?? 'whatsapp', ['messenger', 'instagram'], true)): ?><span class="pill <?= $c['channel'] === 'instagram' ? 'gold' : 'blue' ?>"><?= $c['channel'] === 'instagram' ? 'Instagram' : 'Messenger' ?></span> <?= $c['audience_kind'] === 'optin' ? 'Offers opt-in' : 'Last 24h' ?><?php else: ?><?= e((string) ($c['template_name'] ?? '—')) ?><?php endif; ?></td>
+          <td class="text-muted"><?php if (($c['channel'] ?? '') === 'email'): ?><span class="pill blue">Email</span> <?= e(mb_strimwidth((string) $c['email_subject'], 0, 40, '…')) ?><?php elseif (($c['channel'] ?? '') === 'sms'): ?><span class="pill gray">SMS</span> <?= e(mb_strimwidth((string) $c['body_text'], 0, 40, '…')) ?><?php elseif (in_array($c['channel'] ?? 'whatsapp', ['messenger', 'instagram'], true)): ?><span class="pill <?= $c['channel'] === 'instagram' ? 'gold' : 'blue' ?>"><?= $c['channel'] === 'instagram' ? 'Instagram' : 'Messenger' ?></span> <?= $c['audience_kind'] === 'optin' ? 'Offers opt-in' : 'Last 24h' ?><?php else: ?><?= e((string) ($c['template_name'] ?? '—')) ?><?php endif; ?></td>
           <td><?= status_pill((string) $c['status']) ?></td>
           <td style="min-width:150px">
             <div class="progress" title="<?= (int) $c['sent_count'] ?> sent / <?= (int) $c['total_count'] ?>">
@@ -174,7 +175,7 @@ $pc = fn(int $n, int $of) => $of > 0 ? round(100 * $n / $of) . '%' : '—';
                 : e(date('d M, H:i', strtotime((string) $c['created_at']))) ?>
           </td>
           <td style="text-align: end;white-space:nowrap">
-            <a class="btn btn-ghost btn-sm" href="report.php?id=<?= (int) $c['id'] ?>">Report</a>
+            <a class="btn btn-ghost btn-sm" href="<?= ($c['channel'] ?? '') === 'email' ? 'email_report.php' : 'report.php' ?>?id=<?= (int) $c['id'] ?>">Report</a>
             <?php /* Opens the new-campaign form filled in, rather than queueing a send behind
                       a single click — the audience and timing deserve a second look. */ ?>
             <?php if (($c['channel'] ?? 'whatsapp') === 'whatsapp'): ?>

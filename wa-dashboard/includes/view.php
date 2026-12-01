@@ -107,6 +107,7 @@ function nav_items(string $role): array
         'templates'   => ['label' => 'Templates',   'url' => 'templates.php',   'icon' => 'doc'],
         'campaigns'   => ['label' => 'Campaigns',   'url' => 'campaigns.php',   'icon' => 'send'],
         'sms'         => ['label' => 'SMS',         'url' => 'sms.php',         'icon' => 'chat'],
+        'email'       => ['label' => 'Email',       'url' => 'email.php',       'icon' => 'send'],
         'automations' => ['label' => 'Automations',    'url' => 'automations.php', 'icon' => 'bot'],
         'qualifier'   => ['label' => 'Lead Qualifier', 'url' => 'qualifiers.php',  'icon' => 'target'],
         'agents'      => ['label' => 'AI Chat Agent',  'url' => 'agents.php',       'icon' => 'bot'],
@@ -156,6 +157,7 @@ function settings_sections(?array $client = null): array
     $admin = !function_exists('is_client_admin') || is_client_admin();
     $s = ['general' => 'General', 'whatsapp' => 'WhatsApp'];
     if ($admin && function_exists('can_use') && can_use('crm')) $s['crm'] = 'Sales team & CRM';
+    if ($admin && (!function_exists('can_use') || can_use('email'))) $s['email'] = 'Email';
     $s['ai'] = 'AI engine';
     if ($admin && $client && function_exists('client_modules') && in_array('sms', client_modules($client), true) && db_has_column('clients', 'sms_choice')) $s['sms'] = 'SMS gateway';
     $s['google'] = 'Google Sheets';

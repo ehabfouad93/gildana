@@ -296,6 +296,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
 }
 
 /* ── SMS gateway: their own provider accounts and which gateway sends (shared with SMS → Settings) ── */
+/* ── Email: the account's own SMTP server ── */
+require_once __DIR__ . '/../includes/email.php';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), ['email_save', 'email_test', 'email_test_send'], true)) {
+    verify_csrf();
+    if (!is_client_admin()) { flash('Only an account Admin can change the email server.', 'error'); redirect('settings.php?s=email#email'); }
+    $ea = (string) $_POST['action'];
+    $why = email_save_cfg($cid, $_POST);
+    if ($why !== '') { flash($why, 'error'); redirect('settings.php?s=email#email'); }
+    $fresh = db_row("SELECT * FROM clients WHERE id=?", [$cid]) ?: $CLIENT;
+    if ($ea === 'email_test') {
+        $err = email_test_connection($fresh);
+        flash($err === '' ? 'Saved — connected and signed in to ' . $fresh['smtp_host'] . '.' : 'Saved, but the connection failed: ' . $err, $err === '' ? 'success' : 'error');
+    } elseif ($ea === 'email_test_send') {
+        $to = trim((string) ($_POST['test_to'] ?? '')) ?: (string) ($ME['email'] ?? '');
+        $r = email_send_one($fresh, $to, 'Test email from ' . $CLIENT['name'], '<p style="font-family:Arial">It works — Revenect can send email from <b>' . htmlspecialchars((string) $fresh['email_from'], ENT_QUOTES, 'UTF-8') . '</b>.</p>');
+        flash($r['ok'] ? 'Test email sent to ' . $to . '. Check the inbox (and the spam folder).' : 'Not sent: ' . $r['error'], $r['ok'] ? 'success' : 'error');
+    } else {
+        flash('Email settings saved.');
+    }
+    redirect('settings.php?s=email#email');
+}
+
 $smsHere = function_exists('client_modules') && in_array('sms', client_modules($CLIENT), true) && db_has_column('clients', 'sms_choice');
 if ($smsHere) require_once __DIR__ . '/../includes/sms_forms.php';
 if ($smsHere && $_SERVER['REQUEST_METHOD'] === 'POST' && (isset($_POST['gw_action']) || ($_POST['action'] ?? '') === 'sms_choose')) {
@@ -834,6 +856,53 @@ $isPersonal = channel_is_personal($CLIENT); ?>
 <?php endif; ?>
 
 <?php $gClient = db_row("SELECT * FROM clients WHERE id=?", [$cid]) ?: $CLIENT; ?>
+<?php if (email_ready()): $ec = email_cfg($CLIENT); ?>
+<div class="card" data-sec="email" id="email">
+  <h2>Email sending</h2>
+  <p class="text-muted" style="font-size:12.5px;margin:-6px 0 12px">Email campaigns go out from your own mailbox or email service, so people see your address and replies come to you.</p>
+  <form method="post" autocomplete="off" id="smtp-form"><?= csrf_field() ?>
+    <div class="field"><span class="lbl">Your email provider</span>
+      <div class="tb-seg" id="smtp-presets">
+        <?php foreach (email_presets() as $k => [$label, $h, $port, $sec, $tip]): ?>
+          <button type="button" class="btn btn-ghost btn-sm" data-host="<?= e($h) ?>" data-port="<?= $port ?>" data-sec="<?= $sec ?>" data-tip="<?= e($tip) ?>"><?= e($label) ?></button>
+        <?php endforeach; ?>
+      </div>
+      <div class="text-muted" id="smtp-tip" style="font-size:12px;margin-top:6px"></div></div>
+    <div class="grid2">
+      <div class="field"><span class="lbl">SMTP server</span><input name="smtp_host" id="smtp-host" value="<?= e($ec['host']) ?>" placeholder="smtp.gmail.com" class="ltr"></div>
+      <div class="grid2" style="gap:8px">
+        <div class="field"><span class="lbl">Port</span><select name="smtp_port" id="smtp-port"><?php foreach (EMAIL_PORTS as $p): ?><option value="<?= $p ?>" <?= $ec['port'] === $p ? 'selected' : '' ?>><?= $p ?></option><?php endforeach; ?></select></div>
+        <div class="field"><span class="lbl">Security</span><select name="smtp_secure" id="smtp-sec"><?php foreach (['tls' => 'STARTTLS', 'ssl' => 'SSL', 'none' => 'None'] as $k => $l): ?><option value="<?= $k ?>" <?= $ec['secure'] === $k ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></div>
+      </div>
+      <div class="field"><span class="lbl">Username</span><input name="smtp_user" value="<?= e($ec['user']) ?>" placeholder="you@yourdomain.com" class="ltr"></div>
+      <div class="field"><span class="lbl">Password / app password <?= $ec['pass'] !== '' ? '<span class="pill green">••• saved</span>' : '' ?></span><input type="password" name="smtp_pass" autocomplete="new-password" placeholder="<?= $ec['pass'] !== '' ? 'Leave empty to keep it' : '' ?>"></div>
+      <div class="field"><span class="lbl">From address</span><input name="email_from" value="<?= e($ec['from']) ?>" placeholder="offers@yourdomain.com" class="ltr"></div>
+      <div class="field"><span class="lbl">From name</span><input name="email_from_name" value="<?= e($ec['from_name']) ?>" placeholder="<?= e((string) $CLIENT['name']) ?>"></div>
+      <div class="field"><span class="lbl">Replies go to <span class="text-muted">(optional)</span></span><input name="email_reply_to" value="<?= e($ec['reply_to']) ?>" class="ltr"></div>
+      <div class="field"><span class="lbl">Most emails a day <span class="text-muted">(empty = no limit)</span></span><input type="number" min="0" name="email_daily_cap" value="<?= $ec['cap'] ?: '' ?>" placeholder="e.g. 500 for Gmail"></div>
+    </div>
+    <div class="field"><span class="lbl">Your postal address <span class="text-muted">(shown at the bottom of every email — required by anti-spam laws)</span></span>
+      <textarea name="email_address" rows="2"><?= e($ec['address']) ?></textarea></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn btn-primary btn-sm" name="action" value="email_save">Save</button>
+      <button class="btn btn-ghost btn-sm" name="action" value="email_test">Save &amp; test connection</button>
+      <span class="text-muted" style="font-size:12px">or</span>
+      <input name="test_to" placeholder="<?= e((string) ($ME['email'] ?? 'you@example.com')) ?>" style="max-width:220px" class="ltr" aria-label="Send a test email to">
+      <button class="btn btn-ghost btn-sm" name="action" value="email_test_send">Send a test email</button>
+    </div>
+  </form>
+  <p class="text-muted" style="font-size:12px;margin:10px 0 0">For good delivery, add SPF and DKIM for your domain at your email provider. Unsubscribes and bounced addresses are kept off later campaigns automatically.</p>
+</div>
+<script>
+document.querySelectorAll('#smtp-presets [data-host]').forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.host) document.getElementById('smtp-host').value = b.dataset.host;
+  document.getElementById('smtp-port').value = b.dataset.port; document.getElementById('smtp-sec').value = b.dataset.sec;
+  document.getElementById('smtp-tip').textContent = b.dataset.tip;
+  document.querySelectorAll('#smtp-presets [data-host]').forEach(x => x.classList.toggle('btn-primary', x === b));
+}));
+</script>
+<?php endif; ?>
+
 <div class="card" data-sec="google" id="google">
   <h2>Google Sheets</h2>
   <p class="text-muted" style="font-size:12.5px;margin:-6px 0 14px">

@@ -49,6 +49,7 @@ function perm_modules(): array
                                                                    'google_sheet.php', 'upload_media.php']],
         'agents'      => ['label' => 'AI Chat Agent',  'pages' => ['agents.php', 'agent_edit.php', 'agent_chats.php', 'agent_web.php']],
         'sms'         => ['label' => 'SMS',            'pages' => ['sms.php']],
+        'email'       => ['label' => 'Email',          'pages' => ['email.php', 'email_template_edit.php', 'email_campaign_new.php', 'email_report.php', 'upload_media.php']],
         'integrations'=> ['label' => 'Connected apps', 'pages' => ['apps.php']],
         'reports'     => ['label' => 'Reports',        'pages' => ['reports.php']],
         'billing'     => ['label' => 'Billing',        'pages' => ['billing.php']],
