@@ -275,8 +275,13 @@ function auto_chat_turn(array $client, array &$run, array $step, array $contact,
         $q = trim((string) $q);
         if ($q !== '') $goals[] = 'Ask the customer and find out: ' . $q;
     }
+    /* The knowledge: the agent's own text plus its live sources (Sheets, Docs, files, pages), cut
+       to the parts that match what the customer is asking about when it is all too long. */
+    require_once __DIR__ . '/kb_sources.php';
+    $recent = implode(' ', array_map(fn($m) => (string) ($m['text'] ?? $m['content'] ?? ''), array_slice((array) ($ctx['transcript'] ?? []), -4)));
+    $knowledge = kb_select((string) ($cfg['knowledge'] ?? ''), kb_text_for_flow((int) ($run['flow_id'] ?? 0)), $latest . ' ' . $latest . ' ' . $recent);
     $r = ai_chat_reply($client, $ctx['transcript'], $latest,
-            (string) ($cfg['knowledge'] ?? ''), (string) ($cfg['persona'] ?? ''),
+            $knowledge, (string) ($cfg['persona'] ?? ''),
             $goals, (array) ($cfg['captures'] ?? []), (string) ($cfg['instructions'] ?? ''));
     if ($r['ok'] && $r['reply'] !== '') {
         auto_send($client, $run, $step, $contact, 'text', fn() => channel_send_text($client, $to, $r['reply']), $r['reply']);

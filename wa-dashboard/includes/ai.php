@@ -229,7 +229,7 @@ function ai_score_reply(array $client, array $transcript, string $criterion, int
 function ai_chat_reply(array $client, array $transcript, string $latest, string $knowledge, string $persona = '', array $goals = [], array $captures = [], string $instructions = ''): array
 {
     $knowledge = trim($knowledge);
-    if (mb_strlen($knowledge) > 12000) $knowledge = mb_substr($knowledge, 0, 12000); // bound token cost
+    if (mb_strlen($knowledge) > 26000) $knowledge = mb_substr($knowledge, 0, 26000); // bound token cost (kb_select already chose the relevant parts)
     $persona = trim($persona) !== '' ? trim($persona) : 'a friendly, professional sales assistant';
     $instructions = trim($instructions);
 

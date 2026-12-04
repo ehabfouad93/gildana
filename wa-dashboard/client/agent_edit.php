@@ -10,6 +10,62 @@ $id   = (int) ($_GET['id'] ?? 0);
 $flow = db_row("SELECT * FROM flows WHERE id=? AND client_id=? AND kind='agent'", [$id, $cid]);
 if (!$flow) { http_response_code(404); exit('Agent not found.'); }
 
+require_once __DIR__ . '/../includes/kb_sources.php';
+/* ── Live knowledge sources: add, refresh, preview, rename, remove (AJAX) ── */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && str_starts_with((string) ($_POST['action'] ?? ''), 'kb_')) {
+    verify_csrf();
+    if (!can_write()) json_out(['ok' => false, 'error' => 'You can only view this agent.']);
+    $a = (string) $_POST['action'];
+    if ($a === 'kb_add') {
+        @set_time_limit(90);
+        if (count(kb_sources_for($id)) >= 15) json_out(['ok' => false, 'error' => 'Up to 15 live sources per agent.']);
+        $r = kb_add($cid, $id, (string) ($_POST['url'] ?? ''), (int) ($_POST['refresh'] ?? 60), trim((string) ($_POST['title'] ?? '')));
+        json_out($r + ['html' => $r['ok'] ? kb_rows_html($id) : '']);
+    }
+    $src = db_row("SELECT * FROM kb_sources WHERE id=? AND flow_id=? AND client_id=?", [(int) ($_POST['src'] ?? 0), $id, $cid]);
+    if (!$src) json_out(['ok' => false, 'error' => 'That source is not there any more.']);
+    if ($a === 'kb_refresh') { @set_time_limit(90); $r = kb_refresh($src); json_out(['ok' => $r['ok'], 'error' => $r['error'], 'changed' => $r['changed'], 'html' => kb_rows_html($id)]); }
+    if ($a === 'kb_preview') json_out(['ok' => true, 'text' => mb_substr((string) $src['content'], 0, 1500)]);
+    if ($a === 'kb_update') {
+        $ref = (int) ($_POST['refresh'] ?? $src['refresh_minutes']);
+        db_run("UPDATE kb_sources SET title=?, refresh_minutes=? WHERE id=?", [mb_substr(trim((string) ($_POST['title'] ?? $src['title'])), 0, 160) ?: $src['title'], isset(KB_REFRESH[$ref]) ? $ref : 60, (int) $src['id']]);
+        json_out(['ok' => true]);
+    }
+    if ($a === 'kb_remove') { db_run("DELETE FROM kb_sources WHERE id=?", [(int) $src['id']]); json_out(['ok' => true, 'html' => kb_rows_html($id)]); }
+    json_out(['ok' => false]);
+}
+
+/** The live sources list (also sent back after each change). */
+function kb_rows_html(int $flowId): string
+{
+    $ago = function (?string $t): string {
+        if (!$t) return 'never';
+        $m = (int) round((time() - strtotime($t)) / 60);
+        return $m < 1 ? 'just now' : ($m < 60 ? $m . ' min ago' : ($m < 1440 ? round($m / 60) . ' h ago' : date('j M, H:i', strtotime($t))));
+    };
+    $icon = ['sheet' => ['▦', 'Google Sheet'], 'doc' => ['≣', 'Google Doc'], 'file' => ['⎙', 'File'], 'page' => ['⌂', 'Web page']];
+    $h = '';
+    foreach (kb_sources_for($flowId) as $s) {
+        [$ic, $kl] = $icon[$s['kind']] ?? ['•', ''];
+        $good = (int) $s['chars'] > 0;
+        $status = $s['last_error']
+            ? '<span class="pill red" title="' . e((string) $s['last_error']) . '">' . ($good ? 'Last refresh failed' : 'Could not read') . '</span> <span class="kb-err">' . e((string) $s['last_error']) . ($good ? ' The copy from ' . e($ago($s['changed_at'] ?: $s['fetched_at'])) . ' is still used.' : '') . '</span>'
+            : ($good ? '<span class="pill green">Up to date</span> <span class="text-muted">read ' . e($ago($s['fetched_at'])) . ' · ' . number_format((int) $s['rows']) . ($s['kind'] === 'sheet' || ($s['kind'] === 'file' && str_contains((string) $s['content'], ' | ')) ? ' rows' : ' lines') . ' · changed ' . e($ago($s['changed_at'])) . '</span>' : '<span class="pill gray">Not read yet</span>');
+        $h .= '<div class="kb-row" data-src="' . (int) $s['id'] . '">'
+            . '<span class="kb-ic kb-' . e((string) $s['kind']) . '" title="' . e($kl) . '" aria-hidden="true">' . $ic . '</span>'
+            . '<div class="kb-main"><input class="kb-title" value="' . e((string) $s['title']) . '" aria-label="Name of this source" maxlength="160">'
+            . '<a class="kb-url ltr" href="' . e((string) $s['url']) . '" target="_blank" rel="noopener noreferrer">' . e(mb_strimwidth((string) $s['url'], 0, 70, '…')) . '</a>'
+            . '<div class="kb-st">' . $status . '</div></div>'
+            . '<div class="kb-act"><select class="kb-ref" aria-label="How often to read it again">'
+            . implode('', array_map(fn($m, $l) => '<option value="' . $m . '"' . ((int) $s['refresh_minutes'] === $m ? ' selected' : '') . '>' . $l . '</option>', array_keys(KB_REFRESH), KB_REFRESH)) . '</select>'
+            . '<button type="button" class="btn btn-ghost btn-sm" data-kb="kb_refresh">↻ Refresh now</button>'
+            . '<button type="button" class="btn-link" data-kb="kb_preview"' . ($good ? '' : ' disabled') . '>Preview</button>'
+            . '<button type="button" class="btn-link" style="color:var(--danger)" data-kb="kb_remove">Remove</button></div>'
+            . '<pre class="kb-prev" hidden></pre></div>';
+    }
+    return $h;
+}
+
 $err = '';
 // Social channels this client is offered, on which the agent can also answer.
 $agentChannels = array_values(array_filter(['messenger', 'instagram'], fn($ch) => function_exists('client_has_channel') && client_has_channel($CLIENT, $ch)));
@@ -39,7 +95,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
         $captures[] = ['key' => $key, 'label' => $lab];
     }
 
-    if ($knowledge === '') $err = 'Add a knowledge base — the agent answers only from it.';
+    $hasLive = (bool) db_val("SELECT 1 FROM kb_sources WHERE flow_id=? AND chars>0 LIMIT 1", [$id]);
+    if ($knowledge === '' && !$hasLive) $err = 'Add a knowledge base — write it, upload a document, or add a live link — the agent answers only from it.';
     if ($err === '') {
         $triggerConfig = $trigger === 'keyword' ? json_encode(['keywords' => $keywords, 'match_type' => $match], JSON_UNESCAPED_UNICODE) : null;
         $pdo = db();
@@ -167,9 +224,18 @@ client_header('Agent · ' . $flow['name'], 'agents', $CLIENT);
     <h2>2 · Knowledge base</h2>
     <div class="alert info" style="font-size:12px">The agent answers <strong>only</strong> from this. Anything not covered → it says a colleague will follow up (never invents prices or promises).</div>
     <div class="field"><span class="lbl">Everything the agent may answer from</span>
-      <textarea name="knowledge" rows="9" placeholder="Company, products, prices, offers, working hours, FAQs…"><?= e($knowledge) ?></textarea>
+      <textarea name="knowledge" rows="9" placeholder="Company, products, prices, offers, working hours, FAQs… (optional when you add a live link below)"><?= e($knowledge) ?></textarea>
     </div>
-    <div class="field"><span class="lbl">Or upload a document <span class="text-muted">(.txt or .docx)</span></span><input type="file" name="kb_file" accept=".txt,.docx"></div>
+    <div class="field"><span class="lbl">Or upload a document <span class="text-muted">(.txt or .docx — read once)</span></span><input type="file" name="kb_file" accept=".txt,.docx"></div>
+    <div class="field kb-box"><span class="lbl">Live sources <span class="text-muted">— read again automatically, so the agent always answers from the latest version</span></span>
+      <div id="kb-list"><?= kb_rows_html($id) ?></div>
+      <div class="kb-add">
+        <input type="url" id="kb-url" class="ltr" placeholder="Paste a Google Sheet, Google Doc, Drive / Dropbox file or web page link">
+        <select id="kb-refresh" aria-label="How often to read it"><?php foreach (KB_REFRESH as $m => $l): ?><option value="<?= $m ?>" <?= $m === 60 ? 'selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select>
+        <button type="button" class="btn btn-primary btn-sm" id="kb-add-btn">+ Add link</button>
+      </div>
+      <div class="text-muted" style="font-size:12px">Sheets: each row becomes facts the agent can quote (prices, units, availability). Share files as <strong>Anyone with the link (Viewer)</strong><?= function_exists('google_connected') && google_connected($CLIENT) ? '' : ' — or connect Google in <a href="settings.php?s=google#google">Settings → Google Sheets</a> for private Sheets' ?>. Up to 15 links.</div>
+    </div>
     <div class="field"><span class="lbl">Instructions <span class="text-muted">(language, dialect, tone, wording rules — followed strictly)</span></span>
       <textarea name="chat_instructions" rows="3" placeholder="مثال: رد دايماً باللهجة المصرية العامية، بلاش فصحى ولا إنجليزي. كن مختصر ومهذب."><?= e($chatInstructions) ?></textarea>
     </div>
@@ -217,6 +283,48 @@ function addGoal(){ document.getElementById('goals').insertAdjacentHTML('beforee
   '<div class="grow" style="display:flex;gap:8px;margin-bottom:8px"><input type="text" name="chat_goal[]" placeholder="e.g. get their budget"><button type="button" class="icon-btn" onclick="this.closest(\'.grow\').remove()">&#x2715;</button></div>'); }
 function addCap(){ document.getElementById('caps').insertAdjacentHTML('beforeend',
   '<div class="crow" style="display:flex;gap:8px;margin-bottom:8px"><input type="text" name="capture[]" placeholder="e.g. Final request"><button type="button" class="icon-btn" onclick="this.closest(\'.crow\').remove()">&#x2715;</button></div>'); }
+</script>
+<script>
+/* Live knowledge sources: every change is saved at once (no need to press Save agent). */
+(function(){
+  const CSRF = <?= json_encode(csrf_token()) ?>, list = document.getElementById('kb-list');
+  async function call(fields){
+    const fd = new FormData(); fd.append('csrf_token', CSRF);
+    for (const k in fields) fd.append(k, fields[k]);
+    return (await fetch('agent_edit.php?id=<?= $id ?>', {method:'POST', body:fd})).json().catch(() => ({ok:false, error:'Something went wrong.'}));
+  }
+  const btn = document.getElementById('kb-add-btn'), url = document.getElementById('kb-url');
+  btn.addEventListener('click', async () => {
+    if (!url.value.trim()) { url.focus(); return; }
+    btn.disabled = true; btn.textContent = 'Reading…';
+    const d = await call({action:'kb_add', url:url.value.trim(), refresh:document.getElementById('kb-refresh').value});
+    btn.disabled = false; btn.textContent = '+ Add link';
+    if (!d.ok) { showToast(d.error, true); return; }
+    list.innerHTML = d.html; url.value = '';
+    showToast(d.fetched ? 'Added and read — the agent uses it from now on.' : 'Added, but it could not be read yet: ' + d.error, !d.fetched);
+  });
+  url.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); btn.click(); } });
+  list.addEventListener('click', async e => {
+    const b = e.target.closest('[data-kb]'); if (!b) return;
+    const row = b.closest('.kb-row'), src = row.dataset.src, a = b.dataset.kb;
+    if (a === 'kb_remove' && !confirm('Remove this source? The agent stops using it.')) return;
+    if (a === 'kb_preview') {
+      const pre = row.querySelector('.kb-prev');
+      if (!pre.hidden) { pre.hidden = true; return; }
+      const d = await call({action:a, src}); pre.textContent = d.ok ? (d.text || '(empty)') + (d.text.length >= 1500 ? '\n…' : '') : d.error; pre.hidden = false; return;
+    }
+    b.disabled = true; if (a === 'kb_refresh') b.textContent = 'Reading…';
+    const d = await call({action:a, src});
+    if (d.html !== undefined) list.innerHTML = d.html;
+    if (a === 'kb_refresh') showToast(d.ok ? (d.changed ? 'Read again — it had changed.' : 'Read again — no change.') : d.error, !d.ok);
+    if (!d.ok && a !== 'kb_refresh') { showToast(d.error, true); b.disabled = false; }
+  });
+  list.addEventListener('change', async e => {
+    const row = e.target.closest('.kb-row'); if (!row) return;
+    const d = await call({action:'kb_update', src:row.dataset.src, title:row.querySelector('.kb-title').value, refresh:row.querySelector('.kb-ref').value});
+    showToast(d.ok ? 'Saved.' : d.error, !d.ok);
+  });
+})();
 </script>
 
 <?php layout_footer(); ?>

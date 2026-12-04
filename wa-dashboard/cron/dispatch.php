@@ -481,6 +481,9 @@ try {
             // and comments arrive even while Meta's webhooks are not reaching us.
             if (!function_exists('social_sync_due')) require_once __DIR__ . '/../includes/social_sync.php';
             $socialIn = social_sync_due((int) config('social_sync_seconds', 120));
+            // AI agents' live knowledge (Sheets, Docs, files, pages): read again when due.
+            try { require_once __DIR__ . '/../includes/kb_sources.php'; kb_tick(); }
+            catch (Throwable $e) { out('Knowledge sources: ' . $e->getMessage()); }
             // Campaign labels: re-read each account's ads every few hours, and retry failed campaign replies once.
             try { require_once __DIR__ . '/../includes/campaign_labels.php'; cl_tick(); cl_retry_failed(); }
             catch (Throwable $e) { out('Campaign labels: ' . $e->getMessage()); }
