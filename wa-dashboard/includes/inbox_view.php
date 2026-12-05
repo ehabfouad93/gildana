@@ -65,6 +65,8 @@ if (isset($CLIENT['id'])) { require_once __DIR__ . '/webchat.php'; if (webchat_r
   .ib-addlead{white-space:nowrap}
   .ib-badge{background:var(--brand,#7C3AED);color:#fff;border-radius:10px;font-size:11px;padding:1px 7px;font-weight:600}
   .ib-chat{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;background:var(--chat-bg,#efe7dd)}
+  .ib-link{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px;white-space:nowrap;unicode-bidi:isolate}
+  .ib-link:hover{opacity:.8}
   .ib-src{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;max-width:100%}.ib-src:empty{display:none}
   /* Header: who on the left, the actions on the right — on narrower screens the actions get their own row
      instead of running off the edge. */
@@ -327,6 +329,44 @@ const chBadge = c => `<span class="ib-chb ${c}" title="${IB_CH_NAME[c]||c}">${IB
 const whoName = t => t.name || (t.phone_e164 ? '+'+t.phone_e164 : (t.ig_username ? '@'+t.ig_username : (IB_CH_NAME[t.last_channel]||'Contact')+' user'));
 const el = id => document.getElementById(id);
 const esc = s => (s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* Message text with its links as short clickable words instead of long addresses. Meta's note on a reply to a
+   comment ("… عرض التعليق. (https://facebook.com/…comment_id=…)") becomes one "عرض التعليق ↗" link. Display only. */
+const IB_LINK_RE = /https?:\/\/[^\s<>"()]+(?:\([^\s<>"()]*\)[^\s<>"()]*)*/g;
+const ibIsAr = s => /[؀-ۿ]/.test(s);
+function ibMetaLabel(url, text){
+  if (!/^https?:\/\/([a-z0-9-]+\.)*(facebook|instagram|fb)\.com\//i.test(url) || !/(comment_id|story_fbid|\/p\/|\/posts\/|\/reel\/|story\.php|permalink)/i.test(url)) return '';
+  const comment = /comment_id/i.test(url), ar = ibIsAr(text);
+  return comment ? (ar ? 'عرض التعليق' : 'View comment') : (ar ? 'عرض المنشور' : 'View post');
+}
+function ibShortUrl(u){
+  const x = u.replace(/^https?:\/\/(www\.)?/i, '');
+  return x.length > 40 ? x.slice(0, 38) + '…' : x;
+}
+function ibText(body){
+  let s = String(body || '');
+  // Meta's own phrase followed by the address in brackets: keep one link, drop the repeated words and brackets.
+  s = s.replace(/(عرض التعليق|عرض المنشور|View comment|View post|See comment)\s*[.:]?\s*\(\s*(https?:\/\/[^\s)]+)\s*\)/gi, (m, phrase, url) => '\u0001' + url + '\u0002' + phrase + '\u0003');
+  const parts = []; let last = 0;
+  // Pre-marked Meta links first.
+  s.replace(/\u0001([^\u0002]+)\u0002([^\u0003]+)\u0003/g, (m, url, label, at) => { parts.push([s.slice(last, at), url, label]); last = at + m.length; return m; });
+  parts.push([s.slice(last), '', '']);
+  const link = (url, label, title) => /^https?:\/\//i.test(url) ? `<a class="ib-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer"${title ? ` title="${esc(title)}"` : ''}>${esc(label)} ↗</a>` : esc(label);
+  return parts.map(([txt, url, label]) => {
+    let out = '', i = 0;
+    txt.replace(IB_LINK_RE, (u, at) => {
+      out += esc(txt.slice(i, at));
+      const clean = u.replace(/[.,;:!?)\]]+$/, ''), tail = u.slice(clean.length);
+      out += link(clean, ibMetaLabel(clean, txt) || ibShortUrl(clean), clean) + esc(tail);
+      i = at + u.length; return u;
+    });
+    out += esc(txt.slice(i));
+    return out + (url ? link(url, label, url) : '');
+  }).join('');
+}
+/* The same for the one-line preview in the list: words, no addresses. */
+function ibPlain(body){
+  return String(body || '').replace(/\(\s*https?:\/\/[^\s)]+\s*\)/g, '').replace(IB_LINK_RE, u => ibMetaLabel(u, body) || ibShortUrl(u)).replace(/\s{2,}/g, ' ').trim();
+}
 const initials = s => (s||'?').trim().slice(0,2).toUpperCase();
 function tfmt(t){ if(!t) return ''; const d=new Date(t.replace(' ','T')); return isNaN(d)?'':d.toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}); }
 const tick = s => s==='read'?'✓✓':s==='delivered'?'✓✓':s==='sent'?'✓'
@@ -343,7 +383,7 @@ async function loadThreads(){
   const box = el('ib-threads');
   if(!d.threads.length){ box.innerHTML='<div class="ib-empty" style="padding:20px">'+(fs ? (fr ? 'Nobody has answered this yet.' : 'No conversations from this yet.') : 'No conversations yet.')+'</div>'; return; }
   box.innerHTML = d.threads.map(t=>{
-    const pv = (t.last_dir==='out'?'↩ ':'') + esc((t.last_body||'').slice(0,40));
+    const pv = (t.last_dir==='out'?'↩ ':'') + esc(ibPlain(t.last_body||'').slice(0,40));
     const badge = t.unread>0 ? `<span class="ib-badge">${t.unread}</span>` : '';
     const chs = IB_MULTI ? chBadge(t.last_channel||'whatsapp') + ' ' : '';
     /* The name is the sender's own profile name: it goes in an escaped data attribute and is read
@@ -415,7 +455,7 @@ async function pollThread(){
       errLine = `<span class="st failed" style="display:block">⚠ ${label}</span>${hint}${where}`;
     }
     // A template with a picture, buttons or cards is drawn as the customer got it.
-    const inner = (m.tpl && window.tplPreview) ? `<div class="ib-tpl">${tplPreview(m.tpl)}</div>` : mediaHtml(m)+(m.body?`<span class="ib-caption">${esc(m.body)}</span>`:'');
+    const inner = (m.tpl && window.tplPreview) ? `<div class="ib-tpl">${tplPreview(m.tpl)}</div>` : mediaHtml(m)+(m.body?`<span class="ib-caption">${ibText(m.body)}</span>`:'');
     if (m.tpl && window.tplPreview) div.classList.add('ib-has-tpl');
     div.innerHTML=inner+st+errLine;
     body.appendChild(div);
