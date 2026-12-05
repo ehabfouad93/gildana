@@ -65,10 +65,15 @@ function social_ig_check(array $page): array
 
     // 3. Can messages be read?
     if ((int) $page['ig_msg_on']) {
-        $r = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => 'instagram', 'limit' => 3, 'fields' => 'id,updated_time'], $tok, 60);
-        if (!$r['ok'] && (int) ($r['http'] ?? 0) === 0) {
-            // A timeout is Meta being slow on a big inbox, not a refusal.
-            $add(null, 'Meta lets Revenect read Instagram messages', 'Meta took more than a minute to answer (an inbox with many conversations is slow on Meta\'s side). Revenect asks for a few at a time in the background; press Check again in a minute.');
+        $r = null;
+        foreach ([3, 1] as $lim) {      // a slow answer: ask again for less
+            $r = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => 'instagram', 'limit' => $lim, 'fields' => 'id'], $tok, 60);
+            if ($r['ok'] || !social_slow($r)) break;
+        }
+        if (social_slow($r)) {
+            $ev = social_note('ig_event_' . (int) $page['id']);
+            $add(null, 'Meta lets Revenect read Instagram messages', 'Meta was too slow to list the conversations (Meta said: ' . $r['error'] . '). This is Meta\'s side, not a missing permission'
+                . ($ev ? ' — new messages still arrive in real time (last one ' . $ev . '), and older ones are fetched a few at a time in the background.' : '. Press the test again in a few minutes.'));
         } elseif ($r['ok']) {
             $n = count((array) ($r['json']['data'] ?? []));
             $add(true, 'Meta lets Revenect read Instagram messages', $n ? $n . ' recent conversation' . ($n === 1 ? '' : 's') . ' found.' : 'No conversations returned yet — send a test DM to @' . ($ig['username'] ?? '') . ' from another account.');

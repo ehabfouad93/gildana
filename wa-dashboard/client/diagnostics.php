@@ -31,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
        missing) and, where Instagram is on, the Instagram checks. Returned as lines of text. */
     if ($a === 'test_meta') {
         @set_time_limit(120);
-        $lines = []; $allOk = true;
+        $lines = []; $allOk = true; $warn = false;
         $pages = db_all("SELECT * FROM meta_pages WHERE client_id=? AND (msg_on=1 OR ig_msg_on=1 OR comments_on=1 OR ig_comments_on=1)", [$cid]);
         if (!$pages) json_out(['ok' => false, 'msg' => 'No Facebook Page is in use yet — connect one in Settings → Facebook & Instagram.']);
         foreach ($pages as $pg) {
@@ -53,11 +53,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ((int) $pg['ig_msg_on'] || (int) ($pg['ig_comments_on'] ?? 0)) {
                 foreach (social_ig_check(db_row("SELECT * FROM meta_pages WHERE id=?", [(int) $pg['id']]) ?: $pg) as $c) {
                     if ($c['ok'] === false) $allOk = false;
+                    if ($c['ok'] === null) $warn = true;
                     $lines[] = ($c['ok'] === true ? '✓ ' : ($c['ok'] === false ? '✕ ' : '! ')) . 'Instagram — ' . $c['what'] . ($c['detail'] !== '' ? ': ' . $c['detail'] : '');
                 }
             }
         }
-        json_out(['ok' => $allOk, 'msg' => implode("\n", $lines)]);
+        json_out(['ok' => $allOk, 'level' => $allOk ? ($warn ? 'warn' : 'success') : 'error', 'lines' => true, 'msg' => implode("\n", $lines)]);
     }
     json_out(['ok' => false]);
 }
@@ -353,8 +354,8 @@ async function runTest(action, btn){
   const out=document.getElementById('test-out'); btn.disabled=true; const t=btn.textContent; btn.textContent='Testing…';
   try{ const fd=new FormData(); fd.append('action',action); fd.append('csrf_token',CSRF);
     const r=await fetch('',{method:'POST',body:fd}); const d=await r.json();
-    out.innerHTML='<div class="alert '+(d.ok?'success':'error')+'"></div>';
-    out.firstChild.textContent=(d.ok?'✓ ':'✕ ')+(d.msg||''); out.firstChild.style.whiteSpace='pre-line';   // provider error text: shown as text, never HTML
+    out.innerHTML='<div class="alert '+(d.level||(d.ok?'success':'error'))+'"></div>';
+    out.firstChild.textContent=(d.lines?'':(d.ok?'✓ ':'✕ '))+(d.msg||''); out.firstChild.style.whiteSpace='pre-line';   // text, never HTML; a list of checks carries its own ✓ / ✕ per line
   }catch(e){ out.innerHTML='<div class="alert error">Network error.</div>'; }
   btn.disabled=false; btn.textContent=t;
 }

@@ -124,7 +124,8 @@ function social_sync_page(array $page, int $sinceTs = 0): array
 /** Meta's "ask for less" refusal (code 1, sometimes with a subcode), which a smaller request fixes. */
 function social_too_much(array $r): bool
 {
-    return !$r['ok'] && (stripos((string) $r['error'], 'reduce the amount of data') !== false || str_starts_with((string) ($r['code'] ?? ''), '1/') || ($r['code'] ?? '') === '1');
+    return !$r['ok'] && (stripos((string) $r['error'], 'reduce the amount of data') !== false || social_slow($r)
+        || str_starts_with((string) ($r['code'] ?? ''), '1/') || ($r['code'] ?? '') === '1');
 }
 
 /**
@@ -136,7 +137,7 @@ function social_too_much(array $r): bool
 function social_ig_conversations(array $page, string $tok, int $floor): array
 {
     $list = null;
-    foreach ([10, 5, 2] as $lim) {
+    foreach ([10, 5, 2, 1] as $lim) {
         $list = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => 'instagram', 'limit' => $lim, 'fields' => 'id,updated_time'], $tok, 60);
         if ($list['ok'] || !social_too_much($list)) break;
     }

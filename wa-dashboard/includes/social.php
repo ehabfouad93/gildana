@@ -56,6 +56,15 @@ function social_graph(string $method, string $path, array $body, string $token, 
             'code' => $ok ? '' : trim((string) ($err['code'] ?? '') . (isset($err['error_subcode']) ? '/' . $err['error_subcode'] : ''), '/')];
 }
 
+/** Meta answered "Timeout" (or we gave up waiting): Meta being slow on a big inbox, not a refusal. */
+function social_slow(array $r): bool
+{
+    if ($r['ok']) return false;
+    $code = (string) ($r['code'] ?? '');
+    return (int) ($r['http'] ?? 0) === 0 || preg_match('/time[\s-]?out|timed out/i', (string) $r['error']) === 1
+        || $code === '2' || str_starts_with($code, '2/') || $code === '-2';
+}
+
 /* ───────────────────────── Pages ───────────────────────── */
 
 function social_pages(int $clientId): array
