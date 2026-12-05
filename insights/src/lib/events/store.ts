@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { chTime, clickhouseUrl, insert, query } from "./clickhouse";
 
@@ -69,21 +69,29 @@ export const chEvent = (r: Event) => ({
 
 type R = { from: Date; to: Date }; // to is exclusive
 
-export async function pageStats(siteId: string, r: R): Promise<{ path: string; title: string; views: number; sessions: number; avgTime: number; avgScroll: number }[]> {
+/**
+ * `ids` limits a read to those sessions (a segment such as "Paid social");
+ * an empty list means no sessions, so nothing is returned.
+ */
+const chIds = (ids: string[] | undefined, col = "session_id") => (ids ? ` AND ${col} IN {ids:Array(String)}` : "");
+const pgIds = (ids: string[] | undefined) => (ids ? Prisma.sql` AND "sessionId" = ANY(${ids})` : Prisma.empty);
+
+export async function pageStats(siteId: string, r: R, ids?: string[]): Promise<{ path: string; title: string; views: number; sessions: number; avgTime: number; avgScroll: number }[]> {
+  if (ids && !ids.length) return [];
   if ((await mode()) === "clickhouse") {
     const rows = await query<{ path: string; title: string; views: string; sessions: string; avgTime: number; avgScroll: number }>(
       `SELECT p.path AS path, any(p.title) AS title, count() AS views, uniqExact(p.session_id) AS sessions, avg(ifNull(s.a, 0)) AS avgTime, avg(ifNull(s.sc, 0)) AS avgScroll
        FROM track_pageviews p
-       LEFT JOIN (SELECT session_id, pv_key, max(active_sec) AS a, max(scroll_pct) AS sc FROM track_pageview_stats WHERE site_id = {site:String} AND ts >= {from:DateTime64(3)} - INTERVAL 1 DAY GROUP BY session_id, pv_key) s
+       LEFT JOIN (SELECT session_id, pv_key, max(active_sec) AS a, max(scroll_pct) AS sc FROM track_pageview_stats WHERE site_id = {site:String} AND ts >= {from:DateTime64(3)} - INTERVAL 1 DAY${chIds(ids)} GROUP BY session_id, pv_key) s
          ON s.session_id = p.session_id AND s.pv_key = p.pv_key
-       WHERE p.site_id = {site:String} AND p.ts >= {from:DateTime64(3)} AND p.ts < {to:DateTime64(3)}
+       WHERE p.site_id = {site:String} AND p.ts >= {from:DateTime64(3)} AND p.ts < {to:DateTime64(3)}${chIds(ids, "p.session_id")}
        GROUP BY p.path ORDER BY views DESC LIMIT 200`,
-      { site: siteId, from: chTime(r.from), to: chTime(r.to) });
+      { site: siteId, from: chTime(r.from), to: chTime(r.to), ...(ids ? { ids } : {}) });
     return rows.map((x) => ({ path: x.path, title: x.title, views: Number(x.views), sessions: Number(x.sessions), avgTime: Number(x.avgTime), avgScroll: Number(x.avgScroll) }));
   }
   return db.$queryRaw`
     SELECT path, MAX(title) AS title, COUNT(*)::int AS views, COUNT(DISTINCT "sessionId")::int AS sessions, AVG("activeSec")::float AS "avgTime", AVG("scrollPct")::float AS "avgScroll"
-    FROM "TrackPageview" WHERE "siteId" = ${siteId} AND ts >= ${r.from} AND ts < ${r.to} GROUP BY path ORDER BY views DESC LIMIT 200`;
+    FROM "TrackPageview" WHERE "siteId" = ${siteId} AND ts >= ${r.from} AND ts < ${r.to}${pgIds(ids)} GROUP BY path ORDER BY views DESC LIMIT 200`;
 }
 
 export async function realtimePages(siteId: string, since: Date): Promise<{ path: string; n: number }[]> {
@@ -92,22 +100,63 @@ export async function realtimePages(siteId: string, since: Date): Promise<{ path
   return db.$queryRaw`SELECT path, COUNT(*)::int AS n FROM "TrackPageview" WHERE "siteId" = ${siteId} AND ts >= ${since} GROUP BY 1 ORDER BY 2 DESC LIMIT 10`;
 }
 
-export async function eventCounts(siteId: string, r: R): Promise<{ type: string; name: string; n: number; sessions: number }[]> {
+export async function eventCounts(siteId: string, r: R, ids?: string[]): Promise<{ type: string; name: string; n: number; sessions: number }[]> {
+  if (ids && !ids.length) return [];
   if ((await mode()) === "clickhouse")
     return (await query<{ type: string; name: string; n: string; sessions: string }>(
-      `SELECT type, name, count() AS n, uniqExact(session_id) AS sessions FROM track_events WHERE site_id = {site:String} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} GROUP BY type, name ORDER BY n DESC LIMIT 100`,
-      { site: siteId, from: chTime(r.from), to: chTime(r.to) })).map((x) => ({ type: x.type, name: x.name, n: Number(x.n), sessions: Number(x.sessions) }));
-  return db.$queryRaw`SELECT type, name, COUNT(*)::int AS n, COUNT(DISTINCT "sessionId")::int AS sessions FROM "TrackEvent" WHERE "siteId" = ${siteId} AND ts >= ${r.from} AND ts < ${r.to} GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 100`;
+      `SELECT type, name, count() AS n, uniqExact(session_id) AS sessions FROM track_events WHERE site_id = {site:String} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)}${chIds(ids)} GROUP BY type, name ORDER BY n DESC LIMIT 100`,
+      { site: siteId, from: chTime(r.from), to: chTime(r.to), ...(ids ? { ids } : {}) })).map((x) => ({ type: x.type, name: x.name, n: Number(x.n), sessions: Number(x.sessions) }));
+  return db.$queryRaw`SELECT type, name, COUNT(*)::int AS n, COUNT(DISTINCT "sessionId")::int AS sessions FROM "TrackEvent" WHERE "siteId" = ${siteId} AND ts >= ${r.from} AND ts < ${r.to}${pgIds(ids)} GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 100`;
 }
 
 /** Page views on any of the path prefixes, oldest first (for funnels). */
-export async function funnelViews(siteId: string, r: R, prefixes: string[]): Promise<{ sessionId: string; path: string }[]> {
+export async function funnelViews(siteId: string, r: R, prefixes: string[], ids?: string[]): Promise<{ sessionId: string; path: string }[]> {
+  if (ids && !ids.length) return [];
   if ((await mode()) === "clickhouse")
     return (await query<{ sessionId: string; path: string }>(
       `SELECT session_id AS sessionId, path FROM track_pageviews WHERE site_id = {site:String} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)}
-         AND arrayExists(p -> startsWith(path, p), {prefixes:Array(String)}) ORDER BY ts LIMIT 2000000`,
-      { site: siteId, from: chTime(r.from), to: chTime(r.to), prefixes }));
-  return db.trackPageview.findMany({ where: { siteId, ts: { gte: r.from, lt: r.to }, OR: prefixes.map((s) => ({ path: { startsWith: s } })) }, select: { sessionId: true, path: true }, orderBy: { ts: "asc" }, take: 200_000 });
+         AND arrayExists(p -> startsWith(path, p), {prefixes:Array(String)})${chIds(ids)} ORDER BY ts LIMIT 2000000`,
+      { site: siteId, from: chTime(r.from), to: chTime(r.to), prefixes, ...(ids ? { ids } : {}) }));
+  return db.trackPageview.findMany({ where: { siteId, ts: { gte: r.from, lt: r.to }, OR: prefixes.map((s) => ({ path: { startsWith: s } })), ...(ids ? { sessionId: { in: ids } } : {}) }, select: { sessionId: true, path: true }, orderBy: { ts: "asc" }, take: 200_000 });
+}
+
+/** Sessions that viewed a page (exact path) or had an event of these types (and name, when given). */
+export async function sessionIdsWith(siteId: string, r: R, o: { path?: string; types?: string[]; name?: string }, limit = 50_000): Promise<string[]> {
+  const ch = (await mode()) === "clickhouse";
+  if (o.path != null) {
+    if (ch) return (await query<{ s: string }>(`SELECT DISTINCT session_id AS s FROM track_pageviews WHERE site_id = {site:String} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} AND path = {path:String} LIMIT ${limit}`,
+      { site: siteId, from: chTime(r.from), to: chTime(r.to), path: o.path })).map((x) => x.s);
+    return (await db.trackPageview.findMany({ where: { siteId, ts: { gte: r.from, lt: r.to }, path: o.path }, select: { sessionId: true }, distinct: ["sessionId"], take: limit })).map((x) => x.sessionId);
+  }
+  const types = o.types ?? [];
+  if (ch) return (await query<{ s: string }>(`SELECT DISTINCT session_id AS s FROM track_events WHERE site_id = {site:String} AND ts >= {from:DateTime64(3)} AND ts < {to:DateTime64(3)} AND type IN {types:Array(String)}${o.name != null ? " AND name = {name:String}" : ""} LIMIT ${limit}`,
+    { site: siteId, from: chTime(r.from), to: chTime(r.to), types, ...(o.name != null ? { name: o.name } : {}) })).map((x) => x.s);
+  return (await db.trackEvent.findMany({ where: { siteId, ts: { gte: r.from, lt: r.to }, type: { in: types }, ...(o.name != null ? { name: o.name } : {}) }, select: { sessionId: true }, distinct: ["sessionId"], take: limit })).map((x) => x.sessionId);
+}
+
+/** One session's page views and interactions, oldest first. */
+export async function sessionJourney(siteId: string, sessionId: string): Promise<{
+  views: { ts: Date; path: string; title: string; activeSec: number; scrollPct: number }[];
+  events: { ts: Date; type: string; name: string; text: string; selector: string; value: number | null }[];
+}> {
+  if ((await mode()) === "clickhouse") {
+    const p = { site: siteId, s: sessionId };
+    const [views, events] = await Promise.all([
+      query<{ ts: string; path: string; title: string; a: number; sc: number }>(
+        `SELECT p.ts AS ts, p.path AS path, p.title AS title, ifNull(s.a, 0) AS a, ifNull(s.sc, 0) AS sc FROM track_pageviews p
+         LEFT JOIN (SELECT pv_key, max(active_sec) AS a, max(scroll_pct) AS sc FROM track_pageview_stats WHERE site_id = {site:String} AND session_id = {s:String} GROUP BY pv_key) s ON s.pv_key = p.pv_key
+         WHERE p.site_id = {site:String} AND p.session_id = {s:String} ORDER BY p.ts LIMIT 1000`, p),
+      query<{ ts: string; type: string; name: string; text: string; selector: string; value: number | null }>(
+        `SELECT ts, type, name, text, selector, value FROM track_events WHERE site_id = {site:String} AND session_id = {s:String} ORDER BY ts LIMIT 1000`, p),
+    ]);
+    const d = (t: string) => new Date(t.replace(" ", "T") + "Z");
+    return { views: views.map((v) => ({ ts: d(v.ts), path: v.path, title: v.title, activeSec: Number(v.a), scrollPct: Number(v.sc) })), events: events.map((e) => ({ ...e, ts: d(e.ts), value: e.value == null ? null : Number(e.value) })) };
+  }
+  const [views, events] = await Promise.all([
+    db.trackPageview.findMany({ where: { sessionId }, orderBy: { ts: "asc" }, take: 1000, select: { ts: true, path: true, title: true, activeSec: true, scrollPct: true } }),
+    db.trackEvent.findMany({ where: { sessionId }, orderBy: { ts: "asc" }, take: 1000, select: { ts: true, type: true, name: true, text: true, selector: true, value: true } }),
+  ]);
+  return { views, events };
 }
 
 export async function heatPoints(siteId: string, path: string, device: string, r: R, kind: string): Promise<{ xPct: number | null; yPx: number | null; docH: number | null }[]> {

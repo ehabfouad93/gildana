@@ -69,7 +69,13 @@ DV360 and StackAdapt campaigns and line items with spend, CPM, CTR, conversions,
 Keyword, search-term and placement performance across every Google Ads account: which keywords and search terms bring leads, which waste money (add them as negatives), which placements to exclude.
 
 ### Websites
-Per site: analytics (visits, sources, pages, events, funnels), heatmaps (click, scroll), session recordings, SEO crawl and audit, GEO (how AI answer engines see the site).
+Per site: analytics (visits, sources, pages, events, funnels), heatmaps (click, scroll), sessions and recordings, SEO crawl and audit, GEO (how AI answer engines see the site).
+
+**Drill down — everything is clickable:**
+- **Click a name** (a channel such as *Paid social*, a source, campaign, country, device, landing page) → the whole Analytics section is limited to that traffic: its own totals, trend, sources/campaigns, landing pages, pages, events and funnel. Click another name inside it to narrow further (e.g. *Paid social* → *facebook*); remove a condition with ✕ or *Show all traffic*.
+- **Click a number** (Users, Sessions, Engaged, Bounce, Conversions — in tables and in the top cards) → **Sessions**: the list of exactly those visits (e.g. the 369 engaged visits from Paid social / facebook), with filters for engaged, bounced, converted, new/returning, with replay, rage or dead clicks.
+- **Pages tab**: click a page for its heatmap, its *Sessions* for the visits that viewed it, its *Entrances* to analyse the traffic that landed on it. **Events tab**: click an event to see who did it.
+- **Open a session** → its journey in order (every page with time and scroll, every click, form step and conversion), a replay when one was recorded, and a link to the **customer profile** when the visitor is known.
 
 ### Reports
 Build a report (accounts, campaign, rolling or fixed dates), download it, or create a **share link** for a client (read-only, can be revoked).

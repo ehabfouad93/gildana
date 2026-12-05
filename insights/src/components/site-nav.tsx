@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-const TABS = [["", "Setup"], ["/analytics", "Analytics"], ["/heatmaps", "Heatmaps"], ["/recordings", "Recordings"], ["/seo", "SEO"], ["/geo", "GEO · AI search"]] as const;
+const TABS = [["", "Setup"], ["/analytics", "Analytics"], ["/heatmaps", "Heatmaps"], ["/recordings", "Sessions"], ["/seo", "SEO"], ["/geo", "GEO · AI search"]] as const;
 
 export function SiteNav({ id, active, name, domain }: { id: string; active: string; name: string; domain: string }) {
   return (

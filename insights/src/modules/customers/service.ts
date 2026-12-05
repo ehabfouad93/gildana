@@ -211,6 +211,16 @@ export async function customerOfVisitor(site: { id: string; companyId: string; c
   return row?.customerId ?? null;
 }
 
+/** Customers behind many browsers at once (visitor id → customer id), for session lists. */
+export async function customersOfVisitors(site: { id: string; companyId: string; clientId: string }, visitorIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(visitorIds)].slice(0, 1000);
+  if (!ids.length) return new Map();
+  const { scopeId } = await scopeOf(site.clientId, site.companyId);
+  const byHash = new Map(ids.map((v) => [idHash("anon_id", anonValue(site.id, v)), v]));
+  const rows = await db.customerIdentifier.findMany({ where: { scopeId, type: "anon_id", hash: { in: [...byHash.keys()] } }, select: { hash: true, customerId: true } });
+  return new Map(rows.map((r) => [byHash.get(r.hash)!, r.customerId]));
+}
+
 export async function recordConsent(clientId: string, customerId: string, c: WebConsent, source: string, at = new Date()) {
   const rows = (Object.entries(c) as [string, boolean | undefined][]).filter(([, v]) => typeof v === "boolean").map(([purpose, v]) => ({ clientId, customerId, purpose, status: v ? "granted" : "denied", source, at }));
   if (rows.length) await db.consentRecord.createMany({ data: rows });
