@@ -64,13 +64,19 @@ if (isset($CLIENT['id'])) { require_once __DIR__ . '/webchat.php'; if (webchat_r
   .ib-chsel{border:1px solid var(--line,rgba(var(--ink-rgb,13,19,33),.12));border-radius:8px;padding:6px 8px;font-size:12.5px;background:var(--surface,#fff);color:inherit;align-self:center}
   .ib-addlead{white-space:nowrap}
   .ib-badge{background:var(--brand,#7C3AED);color:#fff;border-radius:10px;font-size:11px;padding:1px 7px;font-weight:600}
-  .ib-chat{flex:1;display:flex;flex-direction:column;position:relative;background:var(--chat-bg,#efe7dd)}
-  .ib-src{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.ib-src:empty{display:none}
-  .ib-srcchip{font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(124,58,237,.10);color:var(--accent,#7c3aed);font-weight:600;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ib-chat{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;background:var(--chat-bg,#efe7dd)}
+  .ib-src{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;max-width:100%}.ib-src:empty{display:none}
+  /* Header: who on the left, the actions on the right — on narrower screens the actions get their own row
+     instead of running off the edge. */
+  .ib-head-who{flex:1 1 200px;min-width:0}
+  .ib-head-who .nm,.ib-head-who .pv{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ib-head-act{margin-inline-start:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;min-width:0;max-width:100%}
+  @media (max-width:1180px){ .ib-head-act{flex:1 1 100%;justify-content:flex-start;margin-inline-start:0} }
+  .ib-srcchip{font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(124,58,237,.10);color:var(--accent,#7c3aed);font-weight:600;max-width:min(320px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ib-srcchip.first{background:rgba(22,163,74,.12);color:#15803d}
-  .ib-chat-h{padding:12px 16px;background:var(--surface,#fff);border-bottom:1px solid var(--line,rgba(var(--ink-rgb,13,19,33),.10));display:flex;align-items:center;gap:10px}
-  .ib-body{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:6px}
-  .ib-b{max-width:74%;padding:7px 11px;border-radius:9px;font-size:13.5px;line-height:1.35;white-space:pre-wrap;word-wrap:break-word;box-shadow:0 1px .5px rgba(0,0,0,.08)}
+  .ib-chat-h{padding:12px 16px;background:var(--surface,#fff);border-bottom:1px solid var(--line,rgba(var(--ink-rgb,13,19,33),.10));display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:8px}
+  .ib-body{flex:1;overflow-y:auto;overflow-x:hidden;padding:16px;display:flex;flex-direction:column;gap:6px}
+  .ib-b{max-width:74%;min-width:0;padding:7px 11px;border-radius:9px;font-size:13.5px;line-height:1.35;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere;word-break:break-word;unicode-bidi:plaintext;box-shadow:0 1px .5px rgba(0,0,0,.08)}
   .ib-in{align-self:flex-start;background:var(--bubble-in,#fff)}
   .ib-out{align-self:flex-end;background:var(--bubble-out,#d9fdd3)}
   .ib-b .st{display:block;text-align: end;font-size:10.5px;color:#667;margin-top:2px}
@@ -221,8 +227,8 @@ if (isset($CLIENT['id'])) { require_once __DIR__ . '/webchat.php'; if (webchat_r
     <div class="ib-chat-h" id="ib-head" style="display:none">
       <button type="button" class="ib-back" id="ib-back" aria-label="Back to conversations">&#8592;</button>
       <div class="ib-av" id="ib-hav"></div>
-      <div style="min-width:0"><div class="nm" id="ib-hname"></div><div class="pv" id="ib-hphone"></div><div class="ib-src" id="ib-hsrc"></div></div>
-      <div style="margin-inline-start:auto;display:flex;align-items:center;gap:8px">
+      <div class="ib-head-who"><div class="nm" id="ib-hname"></div><div class="pv" id="ib-hphone"></div><div class="ib-src" id="ib-hsrc"></div></div>
+      <div class="ib-head-act">
         <?php
           // The owner picker: Admins only, and only where the account has the CRM.
           $ibPeople = (function_exists('is_client_admin') && is_client_admin() && isset($CLIENT)

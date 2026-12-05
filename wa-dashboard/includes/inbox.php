@@ -751,10 +751,18 @@ function inbox_handle_ajax(array $client): void
             'line' => $line, 'line_label' => $line !== null && $line !== '' ? wa_line_label($client, $line) : '', 'line_state' => $lineState,
             'bot_paused' => inbox_bot_paused($contact),
             // Where they came from: the ad campaign (first source) and every campaign label since.
-            'source' => array_values(array_unique(array_filter(array_merge(
-                [trim((string) ($contact['campaign'] ?? '')) !== '' ? trim((string) $contact['campaign']) . (trim((string) ($contact['adset'] ?? '')) !== '' ? ' · ' . trim((string) $contact['adset']) : '') : ''],
-                (function () use ($cid, $contact) { try { return array_column(db_all("SELECT label FROM contact_sources WHERE client_id=? AND contact_id=? ORDER BY id", [$cid, (int) $contact['id']]), 'label'); } catch (Throwable $e) { return []; } })()
-            )))),
+            // The campaign they came from first, then any other campaign labels — a label that only
+            // repeats that campaign's name is not shown twice.
+            'source' => (function () use ($cid, $contact) {
+                $camp = trim((string) ($contact['campaign'] ?? ''));
+                $first = $camp !== '' ? $camp . (trim((string) ($contact['adset'] ?? '')) !== '' ? ' · ' . trim((string) $contact['adset']) : '') : '';
+                $labels = [];
+                try { $labels = array_column(db_all("SELECT label FROM contact_sources WHERE client_id=? AND contact_id=? ORDER BY id", [$cid, (int) $contact['id']]), 'label'); } catch (Throwable $e) {}
+                $seen = [mb_strtolower($camp) => 1];
+                $out = $first !== '' ? [$first] : [];
+                foreach ($labels as $l) { $k = mb_strtolower(trim((string) $l)); if ($k === '' || isset($seen[$k])) continue; $seen[$k] = 1; $out[] = trim((string) $l); }
+                return $out;
+            })(),
             // For the owner picker in the header — present only where it can be used.
             'owner'      => $contact['owner_user_id'] !== null ? (int) $contact['owner_user_id'] : null,
         ]);
