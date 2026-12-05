@@ -64,7 +64,7 @@ export default async function Analytics({ params, searchParams }: { params: Prom
     ]);
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
           <div className="card !p-3"><div className="text-xs text-muted">Active now</div><div className="text-lg font-semibold text-good">● {rt.active}</div><div className="text-xs text-muted">last 5 min</div></div>
           <Stat label="Users" cur={cur.users} prev={before.users} />
           <Stat label="New users" cur={cur.newUsers} prev={before.newUsers} />

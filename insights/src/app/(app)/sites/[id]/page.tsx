@@ -47,13 +47,13 @@ export default async function SiteSetup({ params }: { params: Promise<{ id: stri
 
         <div className="card space-y-3">
           <h2 className="font-semibold">2 · Goals (conversions)</h2>
-          <table className="tbl"><tbody>
+          <div className="overflow-x-auto"><table className="tbl"><tbody>
             {site.goals.map((g) => (
               <tr key={g.id}><td>{g.name}</td><td className="text-xs text-muted">{g.kind === "path" ? `visits a page starting with ${g.match}` : `fires event “${g.match}”`}</td>
                 <td>{edit && <form action={deleteGoalAction}><input type="hidden" name="siteId" value={id} /><input type="hidden" name="id" value={g.id} /><button className="text-xs text-bad">Remove</button></form>}</td></tr>
             ))}
             {!site.goals.length && <tr><td className="text-muted">No goals yet. Calls to gildana(&quot;conversion&quot;) always count.</td></tr>}
-          </tbody></table>
+          </tbody></table></div>
           {edit && (
             <form action={addGoalAction} className="grid grid-cols-[1fr_auto_1fr_auto] gap-2">
               <input type="hidden" name="siteId" value={id} />

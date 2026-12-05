@@ -71,7 +71,7 @@ export default async function Customer360({ params, searchParams }: { params: Pr
           <div className="grid gap-4 md:grid-cols-3">
             {SCORE.map((s) => (
               <div key={s.key}>
-                <div className="mb-1 flex items-center justify-between"><span className="font-medium">{s.label}</span><ScoreBar value={c.scores[s.key]} /></div>
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2"><span className="font-medium">{s.label}</span><ScoreBar value={c.scores[s.key]} /></div>
                 <p className="mb-2 text-xs text-muted">{s.hint}</p>
                 <ul className="space-y-0.5 text-xs">
                   {(c.why[s.key] ?? []).map((w, i) => <li key={i} className="flex justify-between gap-2"><span>{w.label}</span><span className="tabular-nums text-muted">{w.points > 0 ? "+" : ""}{w.points}</span></li>)}

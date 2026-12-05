@@ -37,7 +37,7 @@ export default async function Geo({ params }: { params: Promise<{ id: string }> 
   return (
     <>
       <SiteNav id={id} active="/geo" name={site.name} domain={site.domain} />
-      <div className="mb-4 grid gap-3 md:grid-cols-[200px_200px_1fr_auto]">
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-[200px_200px_1fr_auto]">
         <div className="card text-center">
           <div className="text-xs text-muted">AI-readiness score</div>
           <div className={`text-4xl font-bold ${(done?.score ?? 0) >= 75 ? "text-good" : (done?.score ?? 0) >= 50 ? "text-amber-600" : "text-bad"}`}>{done?.score ?? "—"}</div>

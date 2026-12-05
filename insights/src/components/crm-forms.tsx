@@ -17,7 +17,7 @@ export function AddCrmForm({ companies, origin, mustPick }: { companies: { id: s
       </div>
       {state && <p className={state.ok ? "text-good" : "text-bad"}>{state.message}</p>}
       {state?.secret && (
-        <div className="space-y-1 rounded-lg bg-bg p-3 font-mono text-xs">
+        <div className="space-y-1 break-all rounded-lg bg-bg p-3 font-mono text-xs">
           <div>URL: <span className="select-all">{origin}{state.url}</span></div>
           <div>Secret: <span className="select-all">{state.secret}</span></div>
           <div className="font-sans text-muted">Send JSON with POST. Authenticate with <code>X-Gildana-Signature: sha256=&lt;HMAC-SHA256 of the body with the secret&gt;</code>, or <code>Authorization: Bearer &lt;secret&gt;</code>, or add <code>?token=&lt;secret&gt;</code> to the URL if your CRM can only set a URL.</div>

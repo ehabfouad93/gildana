@@ -30,6 +30,9 @@
 
 body { background: var(--bg); color: var(--ink); }
 
+/* Grid items may shrink below their content (wide tables then scroll inside their card instead of widening the page). */
+.grid > * { min-width: 0; }
+
 @layer components {
   .card { @apply min-w-0 rounded-xl border border-line bg-panel p-4 shadow-sm; }
   .btn { @apply inline-flex items-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50; }

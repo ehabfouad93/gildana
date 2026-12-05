@@ -47,7 +47,7 @@ export default async function Crm() {
                 <span className="font-semibold">{c.name} <span className="text-xs font-normal text-muted">· {c.kind === "revenect" ? "Revenect" : "webhook"} · {c.companyId ? companies.find((x) => x.id === c.companyId)?.name : "all companies"}</span></span>
                 <span className={`text-xs ${c.lastError ? "text-bad" : c.active ? "text-good" : "text-muted"}`}>{!c.active ? "off" : c.lastError ? `⚠ ${c.lastError}` : c.lastEventAt ? `● ${c.received.toLocaleString()} events · last ${when(c.lastEventAt)}` : "waiting for the first event"}</span>
               </div>
-              <div className="mb-2 font-mono text-xs">POST {origin}/api/v1/integrations/crm/{c.id}/webhook</div>
+              <div className="mb-2 break-all font-mono text-xs">POST {origin}/api/v1/integrations/crm/{c.id}/webhook</div>
               {c.kind === "revenect" && <p className="mb-2 text-xs text-muted">Revenect: set this URL as a webhook for lead / stage changes and WhatsApp messages. If Revenect only offers an API to read from, share its API documentation — the pull adapter will be added on top of this connection.</p>}
               <details className="text-xs">
                 <summary className="cursor-pointer text-muted">Field and stage mapping (empty = defaults)</summary>

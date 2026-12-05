@@ -15,7 +15,7 @@ export function SendForApproval({ kind, payload, disabled }: { kind: "split_camp
       {res?.ok && res.link && (
         <span className="flex basis-full flex-wrap items-center gap-2 text-sm">
           <span className="text-good">✓ {res.message}</span>
-          <input className="input !w-96 !py-1 font-mono text-xs" readOnly value={res.link} /><CopyButton text={res.link} />
+          <input className="input min-w-0 !py-1 font-mono text-xs sm:!w-96" readOnly value={res.link} /><CopyButton text={res.link} />
         </span>
       )}
     </span>

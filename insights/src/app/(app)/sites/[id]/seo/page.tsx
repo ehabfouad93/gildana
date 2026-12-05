@@ -41,7 +41,7 @@ export default async function Seo({ params, searchParams }: { params: Promise<{ 
           <div className={`text-4xl font-bold ${(done?.score ?? 0) >= 80 ? "text-good" : (done?.score ?? 0) >= 50 ? "text-amber-600" : "text-bad"}`}>{done?.score ?? "—"}</div>
           <div className="text-xs text-muted">{done ? `${done.pagesDone} pages · ${done.createdAt.toISOString().slice(0, 10)}` : "not crawled yet"}</div>
         </div>
-        <div className="card grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
+        <div className="card grid grid-cols-2 gap-2 text-sm lg:grid-cols-4">
           <Check ok={summary.https} label="HTTPS" />
           <Check ok={summary.robotsTxt} label="robots.txt" />
           <Check ok={summary.sitemap} label={`Sitemap${summary.sitemapUrls ? ` (${summary.sitemapUrls} URLs)` : ""}`} />

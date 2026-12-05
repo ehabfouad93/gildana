@@ -40,7 +40,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
           </div>
           <div><label className="label">Single campaign (optional)</label>
             <select className="input" name="campaignId" defaultValue={pre.campaign}><option value="">—</option>{campaigns.map((c) => <option key={c.id} value={c.id}>{PLATFORM_META[c.platform].label} · {c.name}</option>)}</select></div>
-          <fieldset className="grid gap-2 sm:grid-cols-2">
+          <fieldset className="grid gap-2 xl:grid-cols-2">
             <label className="flex flex-wrap items-center gap-2 text-sm"><input type="radio" name="rangeMode" value="rolling" defaultChecked /> Rolling: last <input className="input !w-16 !py-1" name="days" type="number" defaultValue={30} min={1} /> days</label>
             <label className="flex flex-wrap items-center gap-2 text-sm"><input type="radio" name="rangeMode" value="fixed" /> Fixed:
               <input className="input !w-auto !py-1" type="date" name="from" defaultValue={def.from} /><input className="input !w-auto !py-1" type="date" name="to" defaultValue={def.to} /></label>
