@@ -65,13 +65,19 @@ foreach ((array) ($data['entry'] ?? []) as $entry) {
     }
     foreach ((array) ($entry['messaging'] ?? []) as $ev) {
         if (!is_array($ev)) continue;
-        foreach (social_pages_for($owner, $platform) as $page) { social_inbound_event($page, $platform, $ev); $handled++; social_mark_event($page); }
+        foreach (social_pages_for($owner, $platform) as $page) {
+            try { social_inbound_event($page, $platform, $ev); } catch (Throwable $e) { error_log('webhook_leads: ' . $e->getMessage()); }   // one bad event never drops the rest
+            $handled++; social_mark_event($page);
+        }
     }
     foreach ((array) ($entry['changes'] ?? []) as $change) {
         $f = (string) ($change['field'] ?? '');
         if (($object === 'page' && $f === 'feed') || ($object === 'instagram' && in_array($f, ['comments', 'live_comments'], true))) {
             foreach (social_pages_for($owner, $platform) as $page) {
-                if (function_exists('social_comment_event')) { social_comment_event($page, $object === 'instagram' ? 'ig' : 'fb', (array) ($change['value'] ?? [])); $handled++; social_mark_event($page); }
+                if (function_exists('social_comment_event')) {
+                    try { social_comment_event($page, $object === 'instagram' ? 'ig' : 'fb', (array) ($change['value'] ?? [])); } catch (Throwable $e) { error_log('webhook_leads: ' . $e->getMessage()); }
+                    $handled++; social_mark_event($page);
+                }
             }
         }
     }

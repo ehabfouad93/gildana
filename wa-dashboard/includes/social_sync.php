@@ -69,7 +69,11 @@ function social_sync_page(array $page, int $sinceTs = 0): array
                 $ev = ['sender' => ['id' => $from], 'recipient' => ['id' => $own], '_at' => $ts,
                        '_name' => (string) ($m['from']['name'] ?? ($m['from']['username'] ?? '')),
                        'message' => ['mid' => (string) ($m['id'] ?? ''), 'text' => (string) ($m['message'] ?? ''), 'attachments' => social_sync_attachments($m)]];
-                if (in_array(social_inbound_event($page, $platform, $ev), ['logged', 'new_contact', 'history', 'opted_out'], true)) $out['messages']++;
+                try {
+                    if (in_array(social_inbound_event($page, $platform, $ev), ['logged', 'new_contact', 'history', 'opted_out'], true)) $out['messages']++;
+                } catch (Throwable $e) {      // one bad message never stops the others
+                    error_log('social sync: ' . $e->getMessage()); $out['error'] = $out['error'] ?? 'One message could not be saved: ' . $e->getMessage();
+                }
             }
         }
     }

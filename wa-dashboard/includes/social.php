@@ -149,19 +149,23 @@ function social_contact(array $client, array $page, string $platform, string $si
         $j = (array) $p['json'];
         $name = trim((string) ($j['name'] ?? trim(($j['first_name'] ?? '') . ' ' . ($j['last_name'] ?? ''))) ?: $name);
         $avatar = (string) ($j['profile_pic'] ?? '') ?: null;
-        $username = (string) ($j['username'] ?? '') ?: null;
+        if ($avatar !== null && strlen($avatar) > 2000) $avatar = null;
+        $username = mb_substr((string) ($j['username'] ?? ''), 0, 80) ?: null;
     }
     if ($name === '' && $username) $name = '@' . $username;
-    try {
-        $id = db_insert("INSERT INTO contacts (client_id,phone_e164,$col,ig_username,social_avatar,social_page_id,name,opt_in_status,source,platform,created_at)
+    $ins = fn($pic) => db_insert("INSERT INTO contacts (client_id,phone_e164,$col,ig_username,social_avatar,social_page_id,name,opt_in_status,source,platform,created_at)
                          VALUES (?,NULL,?,?,?,?,?,'in',?,?,NOW())",
-                        [$cid, $sid, $username, $avatar, (string) $page['page_id'], mb_substr($name, 0, 160),
+                        [$cid, $sid, $username, $pic, (string) $page['page_id'], mb_substr($name, 0, 160),
                          $platform === 'instagram' ? 'instagram_dm' : 'messenger', $platform === 'instagram' ? 'instagram' : 'messenger']);
+    try {
+        $id = $ins($avatar);
     } catch (Throwable $e) {
         // Two deliveries of the first message at once: the other one made it.
         $c = db_row("SELECT * FROM contacts WHERE client_id=? AND $col=?", [$cid, $sid]);
         if ($c) return [$c, false];
-        throw $e;
+        // The picture link did not fit (before migration 084): the person matters, the picture does not.
+        if ($avatar === null) throw $e;
+        $id = $ins(null);
     }
     if (db_has_column('contacts', 'code') && function_exists('crm_code')) db_run("UPDATE contacts SET code=COALESCE(code, ?) WHERE id=?", [crm_code($id), $id]);
     return [db_row("SELECT * FROM contacts WHERE id=?", [$id]), true];
