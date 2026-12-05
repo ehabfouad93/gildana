@@ -92,11 +92,12 @@ function social_connect_handle(array $client, array $post, bool $isAdmin, int $u
 
     // Bring in what is on Facebook / Instagram now: recent conversations, posts and comments.
     if ($a === 'social_sync_now') {
-        @set_time_limit(180);
-        $m = $c = 0; $errs = [];
-        foreach (social_sync_pages($cid) as $p) { $r = social_sync_page($p); $m += $r['messages']; $c += $r['comments']; if ($r['error'] !== '') $errs[$r['error']] = 1; }
-        if ($errs) return ['Fetched ' . $m . ' message(s) and ' . $c . ' comment(s). Facebook refused part of it: ' . implode(' ', array_keys($errs)), $m + $c ? 'success' : 'error', 'social.php'];
-        return ['Fetched ' . $m . ' new message(s) and ' . $c . ' new comment(s) from the last ' . SOCIAL_SYNC_DAYS . ' days.', 'success', 'social.php'];
+        // In the background: Meta can take minutes on a big Instagram inbox, and waiting here would hold the
+        // whole account (every page) until it answers. Marking the Pages as never fetched makes the worker
+        // read the last SOCIAL_SYNC_DAYS days on its next pass.
+        db_run("UPDATE meta_pages SET social_synced_at=NULL WHERE client_id=? AND (msg_on=1 OR ig_msg_on=1 OR comments_on=1 OR ig_comments_on=1)", [$cid]);
+        if (function_exists('trigger_worker')) trigger_worker();
+        return ['Fetching the last ' . SOCIAL_SYNC_DAYS . ' days of messages and comments in the background — they appear in the Inbox within a few minutes. You can keep working.', 'success', 'social.php'];
     }
 
     $sw = social_switches();

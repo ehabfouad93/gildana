@@ -29,14 +29,23 @@ function social_sync_pages(?int $clientId = null): array
  * Fetch one Page's recent conversations and comments. $sinceTs: only what changed after it
  * (0 = the last SOCIAL_SYNC_DAYS days). Returns counts and the first error, if any.
  */
-function social_sync_page(array $page, int $sinceTs = 0): array
+function social_sync_page(array $page, int $sinceTs = 0, int $budget = 50): array
+{
+    // Never longer than $budget seconds (or the caller's own limit, if sooner): Meta can be very slow.
+    $outer = social_deadline();
+    $mine = microtime(true) + $budget;
+    social_deadline($outer > 0 ? min($outer, $mine) : $mine);
+    try { return social_sync_page_run($page, $sinceTs); } finally { social_deadline($outer); }
+}
+
+function social_sync_page_run(array $page, int $sinceTs): array
 {
     $out = ['messages' => 0, 'comments' => 0, 'error' => ''];
     $client = db_row("SELECT * FROM clients WHERE id=?", [(int) $page['client_id']]);
     if (!$client || ($client['status'] ?? '') !== 'active') return $out;
     $floor = max($sinceTs, time() - SOCIAL_SYNC_DAYS * 86400);
     $tok = meta_page_token($page);
-    $err = function (array $r) use (&$out) { if (!$r['ok'] && $out['error'] === '') $out['error'] = meta_explain_error((string) $r['error']); };
+    $err = function (array $r) use (&$out) { if (!$r['ok'] && ($r['code'] ?? '') !== 'budget' && $out['error'] === '') $out['error'] = meta_explain_error((string) $r['error']); };
 
     /* ── Messenger / Instagram conversations ── */
     foreach (['messenger' => 'msg_on', 'instagram' => 'ig_msg_on'] as $platform => $flag) {
@@ -205,6 +214,7 @@ function social_ig_describe(array $m): string
 /** The last fetch's refusal for one kind (instagram / ig_comments / messenger), shown on the Facebook & Instagram page. */
 function social_sync_note(array $page, string $kind, array $r): void
 {
+    if (($r['code'] ?? '') === 'budget') return;          // ran out of time, not a refusal
     try {
         db_run("INSERT INTO app_settings (k,v,updated_at) VALUES (?,?,NOW()) ON DUPLICATE KEY UPDATE v=VALUES(v), updated_at=NOW()",
                ['social_err_' . $kind . '_' . (int) $page['id'], $r['ok'] ? '' : mb_substr((string) $r['error'], 0, 500) . ($r['code'] ?? '' ? ' [' . $r['code'] . ']' : '')]);
@@ -259,13 +269,14 @@ function social_sync_repair(int $clientId, string $mid, string $text, array $att
 function social_sync_due(int $everySec = 120, int $maxPages = 10): int
 {
     if (!db_has_column('meta_pages', 'social_synced_at')) return 0;
-    $n = 0;
+    $n = 0; $stop = microtime(true) + 75;                // one worker pass never waits on Meta longer than this
     $rows = db_all("SELECT * FROM meta_pages WHERE (msg_on=1 OR ig_msg_on=1 OR comments_on=1 OR ig_comments_on=1)
                      AND (social_synced_at IS NULL OR social_synced_at < NOW() - INTERVAL " . (int) $everySec . " SECOND)
                      ORDER BY social_synced_at IS NOT NULL, social_synced_at LIMIT " . (int) $maxPages);
     foreach ($rows as $p) {
+        if (microtime(true) > $stop - 10) break;            // the rest on the next pass
         $since = $p['social_synced_at'] ? strtotime((string) $p['social_synced_at']) - 300 : 0;   // overlap: ids drop repeats
-        $r = social_sync_page($p, $since);
+        $r = social_sync_page($p, $since, (int) max(10, $stop - microtime(true)));
         $n += $r['messages'] + $r['comments'];
     }
     return $n;

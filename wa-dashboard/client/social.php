@@ -26,14 +26,17 @@ require_once __DIR__ . '/../includes/social_check.php';
 require_once __DIR__ . '/../includes/meta_ads.php';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'social_check_ig') {
     verify_csrf();
-    @set_time_limit(60);
+    @set_time_limit(150);
+    $pages = db_all("SELECT * FROM meta_pages WHERE client_id=? AND (ig_msg_on=1 OR ig_comments_on=1)", [$cid]);
+    session_write_close();                       // waiting on Meta must not hold the account's other pages
     $res = [];
-    foreach (db_all("SELECT * FROM meta_pages WHERE client_id=? AND (ig_msg_on=1 OR ig_comments_on=1)", [$cid]) as $pg) {
-        $res[] = ['page' => (string) $pg['name'], 'checks' => social_ig_check($pg)];
-        // Then fetch now, so whatever the check repaired shows up straight away.
-        require_once __DIR__ . '/../includes/social_sync.php';
-        social_sync_page(db_row("SELECT * FROM meta_pages WHERE id=?", [(int) $pg['id']]) ?: $pg);
-    }
+    social_deadline(microtime(true) + 90);
+    foreach ($pages as $pg) $res[] = ['page' => (string) $pg['name'], 'checks' => social_ig_check($pg)];
+    social_deadline(0);
+    // Then fetch in the background, so whatever the check repaired shows up shortly.
+    db_run("UPDATE meta_pages SET social_synced_at=NULL WHERE client_id=? AND (ig_msg_on=1 OR ig_comments_on=1)", [$cid]);
+    if (function_exists('trigger_worker')) trigger_worker();
+    session_start();
     $_SESSION['ig_check'] = $res ?: [['page' => '', 'checks' => [['ok' => false, 'what' => 'A Page with Instagram switched on', 'detail' => 'Switch on Instagram messages or comments for a Page first.']]]];
     redirect('social.php#igcheck');
 }

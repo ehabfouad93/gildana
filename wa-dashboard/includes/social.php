@@ -30,9 +30,25 @@ function social_channel_label(string $ch): string
 
 /* ───────────────────────── Graph ───────────────────────── */
 
+/**
+ * A time limit for a run of Graph calls (the fetch): set a moment (microtime) to stop by, 0 to clear;
+ * returns the one in force. Past it, social_graph() answers at once with code "budget" instead of waiting on Meta.
+ */
+function social_deadline(?float $until = null): float
+{
+    static $d = 0.0;
+    if ($until !== null) $d = $until;
+    return $d;
+}
+
 /** A Graph call with a JSON body (the Send API and comment actions). Returns ['ok','http','json','error','code']. */
 function social_graph(string $method, string $path, array $body, string $token, int $timeout = 20): array
 {
+    if (($dl = social_deadline()) > 0) {
+        $left = (int) floor($dl - microtime(true));
+        if ($left < 3) return ['ok' => false, 'http' => 0, 'json' => null, 'error' => 'Out of time for this pass — continues on the next one.', 'code' => 'budget'];
+        $timeout = min($timeout, $left);
+    }
     $url = wa_graph_base() . '/' . ltrim($path, '/');
     $url .= (str_contains($url, '?') ? '&' : '?') . 'access_token=' . rawurlencode($token);
     $ch = curl_init($url);

@@ -30,7 +30,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     /* Facebook & Instagram, asked of Meta now: each Page's webhook subscription (re-subscribed when a field is
        missing) and, where Instagram is on, the Instagram checks. Returned as lines of text. */
     if ($a === 'test_meta') {
-        @set_time_limit(120);
+        @set_time_limit(150);
+        session_write_close();                   // waiting on Meta must not hold the account's other pages
+        social_deadline(microtime(true) + 100);
         $lines = []; $allOk = true; $warn = false;
         $pages = db_all("SELECT * FROM meta_pages WHERE client_id=? AND (msg_on=1 OR ig_msg_on=1 OR comments_on=1 OR ig_comments_on=1)", [$cid]);
         if (!$pages) json_out(['ok' => false, 'msg' => 'No Facebook Page is in use yet — connect one in Settings → Facebook & Instagram.']);
