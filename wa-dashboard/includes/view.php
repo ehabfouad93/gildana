@@ -174,6 +174,8 @@ function nav_children(string $group): array
             // Facebook & Instagram sits right after WhatsApp: the other place messages come from.
             if ($k === 'whatsapp' && $cl && (!function_exists('can_use') || can_use('inbox') || can_use('crm')) && ((function_exists('client_has_social') && client_has_social($cl)) || (function_exists('is_client_admin') && is_client_admin()))) $items[] = ['Facebook & Instagram', 'social.php', 'social.php', 0, false, null];
         }
+        // Is everything connected and arriving? WhatsApp, Facebook & Instagram webhooks, AI, worker…
+        $items[] = ['Health check', 'diagnostics.php', 'diagnostics.php', 0, false, null];
         return $items;
     }
     if ($group !== 'crm') return [];

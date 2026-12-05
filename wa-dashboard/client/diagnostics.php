@@ -4,6 +4,8 @@ require __DIR__ . '/_init.php';
 require_once __DIR__ . '/../includes/ai.php';
 require_once __DIR__ . '/../includes/push.php';
 require_once __DIR__ . '/../includes/channel.php';
+require_once __DIR__ . '/../includes/social_connect.php';
+require_once __DIR__ . '/../includes/social_check.php';
 
 $cid = (int) $CLIENT['id'];
 
@@ -24,6 +26,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $fresh = db_row("SELECT * FROM clients WHERE id=?", [$cid]);
         $res = ai_test_key($fresh ?: []);
         json_out(['ok' => $res['ok'], 'msg' => $res['ok'] ? 'AI key works' : $res['error']]);
+    }
+    /* Facebook & Instagram, asked of Meta now: each Page's webhook subscription (re-subscribed when a field is
+       missing) and, where Instagram is on, the Instagram checks. Returned as lines of text. */
+    if ($a === 'test_meta') {
+        @set_time_limit(120);
+        $lines = []; $allOk = true;
+        $pages = db_all("SELECT * FROM meta_pages WHERE client_id=? AND (msg_on=1 OR ig_msg_on=1 OR comments_on=1 OR ig_comments_on=1)", [$cid]);
+        if (!$pages) json_out(['ok' => false, 'msg' => 'No Facebook Page is in use yet — connect one in Settings → Facebook & Instagram.']);
+        foreach ($pages as $pg) {
+            $want = meta_page_fields($pg);
+            $r = social_graph('GET', $pg['page_id'] . '/subscribed_apps', [], meta_page_token($pg));
+            if (!$r['ok']) { $allOk = false; $lines[] = '✕ ' . $pg['name'] . ': Facebook refused to say what the Page sends — ' . meta_explain_error((string) $r['error']); }
+            else {
+                $have = [];
+                foreach ((array) ($r['json']['data'] ?? []) as $app) if ((string) ($app['id'] ?? '') === (string) meta_cfg()['app_id']) $have = (array) ($app['subscribed_fields'] ?? []);
+                $missing = array_values(array_diff($want, $have));
+                if ($missing) {
+                    $fix = social_page_apply($pg);
+                    $allOk = $allOk && $fix['ok'];
+                    $lines[] = ($fix['ok'] ? '✓ ' : '✕ ') . $pg['name'] . ': the Page was not sending ' . implode(', ', $missing) . ($fix['ok'] ? ' — subscribed now.' : ' — and Facebook refused to subscribe it: ' . meta_explain_error((string) $fix['error']));
+                } else {
+                    $lines[] = '✓ ' . $pg['name'] . ': the Page sends ' . implode(', ', $want) . ' to Revenect.';
+                }
+            }
+            if ((int) $pg['ig_msg_on'] || (int) ($pg['ig_comments_on'] ?? 0)) {
+                foreach (social_ig_check(db_row("SELECT * FROM meta_pages WHERE id=?", [(int) $pg['id']]) ?: $pg) as $c) {
+                    if ($c['ok'] === false) $allOk = false;
+                    $lines[] = ($c['ok'] === true ? '✓ ' : ($c['ok'] === false ? '✕ ' : '! ')) . 'Instagram — ' . $c['what'] . ($c['detail'] !== '' ? ': ' . $c['detail'] : '');
+                }
+            }
+        }
+        json_out(['ok' => $allOk, 'msg' => implode("\n", $lines)]);
     }
     json_out(['ok' => false]);
 }
@@ -108,10 +142,57 @@ if (channel_is_personal($CLIENT)) {
     }
 } elseif ($lastIn) {
     $mins = (int) round((time() - strtotime((string) $lastIn)) / 60);
-    $add('ok', 'Webhook receiving', 'Meta last reached your webhook ' . ($mins <= 1 ? 'just now' : $mins . ' min ago') . '.', '');
+    $add('ok', 'WhatsApp webhook', 'WhatsApp last reached your webhook ' . ($mins <= 1 ? 'just now' : $mins . ' min ago') . '.', '');
 } else {
-    $add('fail', 'Webhook never received anything', 'Meta has NOT contacted webhook.php. Chatbot replies and lead conversations cannot work.',
+    $add('fail', 'WhatsApp webhook never received anything', 'Meta has NOT contacted webhook.php for WhatsApp. Chatbot replies and lead conversations cannot work.',
         'In Meta → WhatsApp → Configuration: set Callback URL to ' . e(app_base_url()) . '/webhook.php, use your verify token, and SUBSCRIBE to the "messages" field.');
+}
+
+// 4a. Facebook & Instagram: the app, the Page, permissions, and whether Meta's webhooks reach us.
+if (function_exists('client_has_social') && client_has_social($CLIENT)) {
+    $ago = function (?string $t): string {
+        if (!$t) return '';
+        $m = (int) round((time() - strtotime($t)) / 60);
+        return $m < 1 ? 'just now' : ($m < 60 ? $m . ' min ago' : ($m < 1440 ? round($m / 60) . ' h ago' : 'on ' . date('j M, H:i', strtotime($t))));
+    };
+    $hook = rtrim(app_base_url(), '/') . '/webhook_leads.php';
+    $soc = social_connect_status($CLIENT);
+    if (!meta_configured()) {
+        $add('fail', 'Facebook & Instagram: not set up on the platform', 'The platform\'s Facebook app is not configured, so nothing can connect.', 'Ask the Revenect team to add the Facebook app in Admin → Settings.');
+    } elseif (!$soc['used']) {
+        $add('fail', 'Facebook & Instagram: no Page connected', 'Messenger, Instagram and comments cannot arrive until a Page is in use.', 'Settings → Facebook & Instagram → Connect, then pick your Page.');
+    } else {
+        if ($soc['perms_missing']) {
+            $add('fail', 'Facebook permissions missing', 'Facebook did not allow: ' . implode(', ', array_unique(array_values($soc['perms_missing']))) . '.',
+                 'Settings → Facebook & Instagram → Reconnect, choose Edit access and keep every permission on.');
+        }
+        $stray = json_decode(social_note('ig_unmatched'), true) ?: [];
+        foreach ($soc['used'] as $pg) {
+            $n = (string) $pg['name'];
+            if (trim((string) $pg['last_error']) !== '') $add('fail', $n . ': Facebook refused', meta_explain_error((string) $pg['last_error']), 'Settings → Facebook & Instagram → Reconnect.');
+            $fbOn = (int) $pg['msg_on'] || (int) $pg['comments_on'];
+            if ($fbOn) {
+                if (!empty($pg['last_event_at'])) $add('ok', $n . ': Facebook webhook', 'Messenger / comment events arrive in real time — last one ' . $ago((string) $pg['last_event_at']) . '.', '');
+                else $add('warn', $n . ': Facebook webhook — no event yet', 'Nothing has come from Meta for this Page yet (Revenect still fetches every 2 minutes, so messages arrive, just later).',
+                          'Meta for Developers → your app → Webhooks → object "Page": callback ' . $hook . ', your verify token; subscribe to messages, messaging_postbacks and feed. The app must be Live. Then press "Test Facebook & Instagram" below.');
+            }
+            if ((int) $pg['ig_msg_on'] || (int) ($pg['ig_comments_on'] ?? 0)) {
+                $last = social_note('ig_event_' . (int) $pg['id']);
+                if ($last !== '') $add('ok', $n . ': Instagram webhook', 'Instagram events arrive in real time — last one ' . $ago($last) . '.', '');
+                elseif ($stray) $add('fail', $n . ': Instagram webhook — events for another account', 'Meta sends Instagram events for account id ' . implode(', ', array_keys($stray)) . ', which is not @' . $pg['ig_username'] . '.',
+                                    'Press "Test Facebook & Instagram" below — it re-reads the Page\'s Instagram account and fixes the link.');
+                else $add('warn', $n . ': Instagram webhook — no event yet', 'Nothing has come from Meta for @' . ($pg['ig_username'] ?: 'the Instagram account') . ' yet (fetched every 2 minutes meanwhile).',
+                          'Meta for Developers → your app → Webhooks → object "Instagram" (not Page): callback ' . $hook . ', the same verify token; subscribe to messages and comments. App Live; in the Instagram app turn on "Allow access to messages".');
+            }
+            $errs = [];
+            foreach (['messenger' => 'Messenger', 'instagram' => 'Instagram messages', 'ig_comments' => 'Instagram comments'] as $k => $l) {
+                $v = social_note('social_err_' . $k . '_' . (int) $pg['id']);
+                if ($v !== '') $errs[] = $l . ': ' . social_ig_explain(preg_replace('/\s*\[[^\]]*\]$/', '', $v), preg_match('/\[([^\]]+)\]$/', $v, $cm) ? $cm[1] : '');
+            }
+            if ($errs) $add('warn', $n . ': fetching refused', implode(' ', $errs), 'Press "Test Facebook & Instagram" below for the exact fix.');
+            elseif (!empty($pg['social_synced_at'])) $add('ok', $n . ': fetching', 'Messages and comments last fetched ' . $ago((string) $pg['social_synced_at']) . '.', '');
+        }
+    }
 }
 
 // 4b. Push notifications
@@ -181,11 +262,11 @@ $add($runs24 || $msgs24 ? 'ok' : 'warn', 'Recent automation activity (24h)', "$r
 
 $fails = count(array_filter($checks, fn($c) => $c['state'] === 'fail'));
 
-client_header('Health Check', 'automations', $CLIENT);
-page_head('Automation Health Check');
+client_header('Health check', 'settings', $CLIENT);
+page_head('Health check');
 ?>
 <div class="alert <?= $fails ? 'error' : 'success' ?>">
-  <?= $fails ? "❌ $fails problem(s) found below — fix the red items." : '✅ Everything needed for automations & lead qualifiers looks good.' ?>
+  <?= $fails ? "❌ $fails problem(s) found below — fix the red items." : '✅ Everything needed for messages, automations and lead qualifiers looks good.' ?>
 </div>
 
 <div class="card card-flush">
@@ -261,6 +342,7 @@ $LABEL = [
   <div style="display:flex;gap:10px;flex-wrap:wrap">
     <button class="btn btn-ghost btn-sm" id="btn-wa">Test WhatsApp connection</button>
     <button class="btn btn-ghost btn-sm" id="btn-ai">Test AI key</button>
+    <?php if (function_exists('client_has_social') && client_has_social($CLIENT)): ?><button class="btn btn-ghost btn-sm" id="btn-meta">Test Facebook &amp; Instagram</button><?php endif; ?>
   </div>
   <div id="test-out" class="mt10"></div>
 </div>
@@ -272,12 +354,13 @@ async function runTest(action, btn){
   try{ const fd=new FormData(); fd.append('action',action); fd.append('csrf_token',CSRF);
     const r=await fetch('',{method:'POST',body:fd}); const d=await r.json();
     out.innerHTML='<div class="alert '+(d.ok?'success':'error')+'"></div>';
-    out.firstChild.textContent=(d.ok?'✓ ':'✕ ')+(d.msg||'');   // provider error text: shown as text, never HTML
+    out.firstChild.textContent=(d.ok?'✓ ':'✕ ')+(d.msg||''); out.firstChild.style.whiteSpace='pre-line';   // provider error text: shown as text, never HTML
   }catch(e){ out.innerHTML='<div class="alert error">Network error.</div>'; }
   btn.disabled=false; btn.textContent=t;
 }
 document.getElementById('btn-wa').onclick=e=>runTest('test_wa',e.target);
 document.getElementById('btn-ai').onclick=e=>runTest('test_ai',e.target);
+const bm=document.getElementById('btn-meta'); if(bm) bm.onclick=e=>runTest('test_meta',e.target);
 </script>
 
 <?php layout_footer(); ?>
