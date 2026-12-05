@@ -122,6 +122,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
             }
             db_run("UPDATE flows SET name=?, trigger_type=?, trigger_config=?, first_step_id=?, updated_at=NOW() WHERE id=?",
                 [$name, $trigger, $triggerConfig, $ids[0] ?? null, $id]);
+            // Which WhatsApp number it answers on: one of the account's, or all (website chat: none applies).
+            if (wa_lines_ready()) {
+                $ln = $trigger === 'website' ? '' : (string) ($_POST['line'] ?? '');
+                db_run("UPDATE flows SET line=? WHERE id=?", [$ln !== '' && isset(wa_lines($CLIENT)[$ln]) ? $ln : null, $id]);
+            }
             // The same agent can also answer on Messenger / Instagram, started the same way.
             if (function_exists('auto_save_triggers')) {
                 $rows = [];
@@ -204,6 +209,15 @@ client_header('Agent · ' . $flow['name'], 'agents', $CLIENT);
         </select>
       </div>
     </div>
+    <?php $agLines = wa_lines_ready() ? wa_lines($CLIENT) : []; if (count($agLines) > 1): ?>
+      <div class="field wa-trig" style="max-width:520px"><span class="lbl">WhatsApp number</span>
+        <select name="line">
+          <option value="">All numbers — answers on whichever number they wrote to</option>
+          <?php foreach ($agLines as $k => $l): ?><option value="<?= e($k) ?>" <?= ($flow['line'] ?? '') === $k ? 'selected' : '' ?>>Only <?= e($l['label'] . ($l['phone'] !== '' ? ' (' . $l['phone'] . ')' : '')) ?></option><?php endforeach; ?>
+        </select>
+        <div class="hint">"Only" a number: the agent answers messages sent to that number and replies from it; your other numbers are left to their own automations.</div>
+      </div>
+    <?php endif; ?>
     <?php if ($agentChannels): ?>
       <div class="field wa-trig"><span class="lbl">Answer on</span>
         <div style="display:flex;gap:16px;flex-wrap:wrap">

@@ -75,7 +75,9 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
       <?php if (!$flows): ?><tr><td colspan="6"><div class="empty">No agents yet.</div></td></tr><?php endif; ?>
       <?php foreach ($flows as $f): ?>
         <tr>
-          <td><strong><?= e((string) $f['name']) ?></strong> <?= $f['status'] === 'draft' ? '<span class="pill gray">draft</span>' : '' ?></td>
+          <td><strong><?= e((string) $f['name']) ?></strong> <?= $f['status'] === 'draft' ? '<span class="pill gray">draft</span>' : '' ?>
+            <?php $agL = !empty($f['line']) && wa_lines_ready() ? (wa_lines($CLIENT)[(string) $f['line']] ?? null) : null;
+                  if ($agL): ?><br><small class="text-muted">☎ on <?= e($agL['label'] . ($agL['phone'] !== '' ? ' (' . $agL['phone'] . ')' : '')) ?> only</small><?php endif; ?></td>
           <td class="text-muted"><?= e($triggerLabel[$f['trigger_type']] ?? $f['trigger_type']) ?></td>
           <td><?= (int) $f['chats'] ?></td>
           <td><?= (int) $f['sends'] ?></td>
