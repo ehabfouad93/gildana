@@ -128,7 +128,7 @@ export default async function Crm() {
               <label><span className="mb-0.5 block text-muted">Ad account</span><select className="input !py-1 text-xs" name="accountId">{accounts.map((a) => <option key={a.id} value={a.id}>{a.platform} · {a.name}</option>)}</select></label>
               <label className="min-w-64 flex-1"><span className="mb-0.5 block text-muted">Meta pixel / dataset id · Google conversion action (customers/…/conversionActions/…) · TikTok event source id</span><input className="input !py-1 text-xs" name="destination" required /></label>
             </div>
-            <div className="grid gap-2 sm:grid-cols-5">
+            <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-5">
               {OUTCOMES.map((o) => <label key={o}><span className="mb-0.5 block text-muted">{EVENT_LABEL[o]}</span><input className="input !py-1 text-xs" name={`e_${o}`} defaultValue={DEFAULT_EVENT.META[o] ?? ""} placeholder="event name (empty = don't send)" /></label>)}
             </div>
             <button className="btn-ghost">Save</button>

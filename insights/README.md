@@ -47,6 +47,8 @@ Leads are credited the same way: fully to a single-segment ad set's segment, oth
 
 Meta also gets the closest splits it does offer: customer segment (`user_segment_key`: new / engaged / existing customers, Advantage+), frequency, and creative assets (headline, primary text, image, video, CTA — dynamic creative). Breakdowns an account doesn't support are skipped.
 
+User guide (every section, building matched audiences, programmatic): [docs/USER-GUIDE.md](docs/USER-GUIDE.md).
+
 ## Run locally
 
 ```bash

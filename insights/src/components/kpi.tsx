@@ -25,14 +25,14 @@ export const METRIC_LABEL = (t: Dict): Record<MetricKey, string> => ({
 export function KpiGrid({ cur, prev, keys, currency, t }: { cur: Derived; prev?: Derived; keys: MetricKey[]; currency: string; t: Dict }) {
   const labels = METRIC_LABEL(t);
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
       {keys.map((k) => {
         const d = prev ? delta(cur[k] as number | null, prev[k] as number | null) : null;
         const good = d == null ? null : LOWER_IS_BETTER.has(k) ? d < 0 : d > 0;
         return (
           <div key={k} className="card !p-3">
             <div className="text-xs text-muted">{labels[k]}</div>
-            <div className="mt-1 text-lg font-semibold tabular-nums">{fmtMetric(k, cur[k] as number | null, currency)}</div>
+            <div className="mt-1 text-lg font-semibold tabular-nums [overflow-wrap:anywhere]">{fmtMetric(k, cur[k] as number | null, currency)}</div>
             {d != null && (
               <div className={`text-xs tabular-nums ${good ? "text-good" : "text-bad"}`} title={t.vsPrev}>
                 {d > 0 ? "▲" : "▼"} {Math.abs(d).toFixed(1)}%

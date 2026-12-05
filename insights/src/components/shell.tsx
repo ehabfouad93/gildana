@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { getDict, getLang } from "@/lib/i18n";
 import { MODULES, type ModuleKey } from "@/lib/modules";
 import { ROLE_LABEL, canFeature, canManageTeam, canUse, getViewer } from "@/lib/tenancy";
+import { MobileNav } from "./mobile-nav";
 import { NavLink } from "./nav-link";
 
 type Dict = Awaited<ReturnType<typeof getDict>>;
@@ -20,9 +21,8 @@ export async function Shell({ children }: { children: React.ReactNode }) {
   const lang = await getLang();
   const client = v?.clientId ? await db.client.findUnique({ where: { id: v.clientId }, select: { name: true, onboardedAt: true, logoUrl: true } }) : null;
 
-  return (
-    <div className="flex min-h-screen">
-      <aside className="no-print sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-side p-4 md:flex">
+  const nav = (
+    <>
         <Link href="/" className="mb-6 block px-3">
           <div className="text-[10px] font-semibold uppercase tracking-[0.25em] text-accent">Gildana</div>
           <div className="text-lg font-semibold text-white">Insights</div>
@@ -53,7 +53,7 @@ export async function Shell({ children }: { children: React.ReactNode }) {
             {client && <form action={exitWorkspaceAction}><button className="block w-full rounded-lg px-3 py-2 text-start text-sm text-side-ink hover:bg-white/5 hover:text-white">← Leave {client.name}</button></form>}
           </nav>
         )}
-        <div className="mt-auto space-y-2 px-3 text-xs text-side-ink">
+        <div className="mt-auto space-y-2 px-3 pt-6 text-xs text-side-ink">
           <Link href="/account" className="block hover:text-white" title="My account">
             <span className="block truncate">{v?.email}</span>
             {v && <span className="text-[10px] uppercase tracking-wider text-slate-500">{ROLE_LABEL[v.role]}</span>}
@@ -66,6 +66,14 @@ export async function Shell({ children }: { children: React.ReactNode }) {
             <form action={logoutAction}><button className="hover:text-white">{t.logout}</button></form>
           </div>
         </div>
+    </>
+  );
+
+  return (
+    <div className="min-h-screen md:flex">
+      <MobileNav>{nav}</MobileNav>
+      <aside className="no-print sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto bg-side p-4 md:flex">
+        {nav}
       </aside>
       <main className="min-w-0 flex-1 p-4 md:p-6">{children}</main>
     </div>
