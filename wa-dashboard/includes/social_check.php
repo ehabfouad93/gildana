@@ -76,7 +76,14 @@ function social_ig_check(array $page): array
                 . ($ev ? ' — new messages still arrive in real time (last one ' . $ev . '), and older ones are fetched a few at a time in the background.' : '. Press the test again in a few minutes.'));
         } elseif ($r['ok']) {
             $n = count((array) ($r['json']['data'] ?? []));
-            $add(true, 'Meta lets Revenect read Instagram messages', $n ? $n . ' recent conversation' . ($n === 1 ? '' : 's') . ' found.' : 'No conversations returned yet — send a test DM to @' . ($ig['username'] ?? '') . ' from another account.');
+            if ($n > 0 && $n < $lim) {
+                // Asked for 3, got fewer: on a busy account that is Meta hiding everyone without a role on the app.
+                $add(null, 'Meta lets Revenect read Instagram messages', 'Meta shows only ' . $n . ' conversation' . ($n === 1 ? '' : 's') . '. If @' . ($ig['username'] ?? '') . ' has more DMs than that, Meta is hiding them: '
+                    . 'while the Revenect app has only Standard Access to instagram_manage_messages (or is in Development mode), Meta shares only conversations with people who have a role on the app (admins, developers, testers) — customers\' messages are not shown and not sent in real time. '
+                    . 'Fix (Revenect team): Meta for Developers → the app → App Review → request Advanced Access for instagram_manage_messages, instagram_basic, pages_messaging and pages_manage_metadata, then switch the app to Live. Also: DMs still under "Requests" in Instagram appear only after they are accepted.');
+            } else {
+                $add(true, 'Meta lets Revenect read Instagram messages', $n ? $n . ' recent conversation' . ($n === 1 ? '' : 's') . ' found.' : 'No conversations returned yet — send a test DM to @' . ($ig['username'] ?? '') . ' from another account.');
+            }
         } else {
             $add(false, 'Meta lets Revenect read Instagram messages', social_ig_explain($r['error'], (string) $r['code']) . ' (Meta said: ' . $r['error'] . ')');
         }
