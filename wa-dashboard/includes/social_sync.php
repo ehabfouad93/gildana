@@ -66,9 +66,15 @@ function social_sync_page(array $page, int $sinceTs = 0): array
                     if ($to !== '' && social_sync_outgoing($client, $page, $platform, $to, $m, $ts)) $out['messages']++;
                     continue;
                 }
+                $text = (string) ($m['message'] ?? ''); $atts = social_sync_attachments($m);
+                if (trim($text) === '' && !$atts && $platform === 'instagram') $text = social_ig_describe($m);
+                if (trim($text) === '' && !$atts) $text = '[message without text — open it in ' . ($platform === 'instagram' ? 'Instagram' : 'Messenger') . ' to see it]';
+                // Fetched before as an empty "[text]": fill it in now.
+                $mid = (string) ($m['id'] ?? '');
+                if ($mid !== '' && social_sync_repair((int) $client['id'], $mid, $text, $atts)) { $out['messages']++; continue; }
                 $ev = ['sender' => ['id' => $from], 'recipient' => ['id' => $own], '_at' => $ts,
                        '_name' => (string) ($m['from']['name'] ?? ($m['from']['username'] ?? '')),
-                       'message' => ['mid' => (string) ($m['id'] ?? ''), 'text' => (string) ($m['message'] ?? ''), 'attachments' => social_sync_attachments($m)]];
+                       'message' => ['mid' => $mid, 'text' => $text, 'attachments' => $atts]];
                 try {
                     if (in_array(social_inbound_event($page, $platform, $ev), ['logged', 'new_contact', 'history', 'opted_out'], true)) $out['messages']++;
                 } catch (Throwable $e) {      // one bad message never stops the others
@@ -140,24 +146,60 @@ function social_too_much(array $r): bool
  */
 function social_ig_conversations(array $page, string $tok, int $floor): array
 {
-    $list = null;
+    // Which conversations changed: the largest page Meta answers, then the next pages, until older than the floor.
+    $list = null; $lim = 10;
     foreach ([10, 5, 2, 1] as $lim) {
         $list = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => 'instagram', 'limit' => $lim, 'fields' => 'id,updated_time'], $tok, 60);
         if ($list['ok'] || !social_too_much($list)) break;
     }
     if (!$list['ok']) return $list;
+    $heads = (array) ($list['json']['data'] ?? []);
+    for ($calls = 0, $next = $list; $calls < 15 && count($heads) < 30; $calls++) {
+        $after = (string) ($next['json']['paging']['cursors']['after'] ?? '');
+        $last = end($heads);
+        if ($after === '' || empty($next['json']['paging']['next']) || !$last || strtotime((string) ($last['updated_time'] ?? '')) < $floor) break;
+        $next = social_graph('GET', $page['page_id'] . '/conversations', ['platform' => 'instagram', 'limit' => $lim, 'fields' => 'id,updated_time', 'after' => $after], $tok, 60);
+        if (!$next['ok']) break;                                   // keep what came
+        $heads = array_merge($heads, (array) ($next['json']['data'] ?? []));
+    }
     $convs = [];
-    foreach ((array) ($list['json']['data'] ?? []) as $c) {
+    foreach ($heads as $c) {
         if (strtotime((string) ($c['updated_time'] ?? '')) < $floor || empty($c['id'])) continue;
         $one = null;
-        foreach (['messages.limit(10){id,message,from,to,created_time,attachments}', 'messages.limit(10){id,message,from,to,created_time}', 'messages.limit(4){id,message,from,to,created_time}'] as $f) {
+        foreach (['messages.limit(20){id,message,from,to,created_time,attachments}', 'messages.limit(20){id,message,from,to,created_time}', 'messages.limit(6){id,message,from,to,created_time}'] as $f) {
             $one = social_graph('GET', (string) $c['id'], ['fields' => $f], $tok, 45);
             if ($one['ok']) break;
         }
         if (!$one['ok']) { if (!$convs) return $one; continue; }   // keep what came; report only when nothing did
-        $convs[] = ['id' => $c['id'], 'updated_time' => $c['updated_time'], 'messages' => (array) ($one['json']['messages'] ?? [])];
+        $msgs = (array) ($one['json']['messages'] ?? []);
+        // No words and nothing attached: a shared post, a story reply, a voice note… — ask for that message itself.
+        foreach ((array) ($msgs['data'] ?? []) as $k => $m) {
+            if (trim((string) ($m['message'] ?? '')) === '' && empty($m['attachments']['data']) && !empty($m['id'])) $msgs['data'][$k] = social_ig_message_detail($m, $tok);
+        }
+        $convs[] = ['id' => $c['id'], 'updated_time' => $c['updated_time'], 'messages' => $msgs];
     }
     return ['ok' => true, 'error' => '', 'code' => '', 'http' => 200, 'json' => ['data' => $convs]];
+}
+
+/** One Instagram message on its own: what Meta shares of it (words, attachment, shared post, story). */
+function social_ig_message_detail(array $m, string $tok): array
+{
+    foreach (['id,message,from,to,created_time,attachments,shares,story,is_unsupported', 'id,message,from,to,created_time,shares,story', 'id,message,from,to,created_time'] as $f) {
+        $r = social_graph('GET', (string) $m['id'], ['fields' => $f], $tok, 30);
+        if ($r['ok']) return array_merge($m, (array) $r['json']);
+    }
+    return $m;
+}
+
+/** Words for an Instagram message that has none: what it is, and its link when Meta gives one. */
+function social_ig_describe(array $m): string
+{
+    $share = (string) ($m['shares']['data'][0]['link'] ?? '');
+    if ($share !== '' || !empty($m['shares']['data'])) return trim('[shared a post] ' . $share);
+    if (!empty($m['story']['mention'])) return trim('[mentioned you in their story] ' . (string) ($m['story']['mention']['link'] ?? ''));
+    if (!empty($m['story']['reply_to'])) return trim('[replied to your story] ' . (string) ($m['story']['reply_to']['link'] ?? ''));
+    if (!empty($m['is_unsupported'])) return '[a message type Instagram does not share with apps — open it in Instagram]';
+    return '';
 }
 
 /** The last fetch's refusal for one kind (instagram / ig_comments / messenger), shown on the Facebook & Instagram page. */
@@ -193,6 +235,21 @@ function social_sync_attachments(array $m): array
         elseif (!empty($a['file_url'])) $out[] = ['type' => str_starts_with((string) ($a['mime_type'] ?? ''), 'audio') ? 'audio' : 'file', 'payload' => ['url' => (string) $a['file_url']]];
     }
     return $out;
+}
+
+/** A message stored earlier with nothing in it ("[text]"): give it its words or attachment. */
+function social_sync_repair(int $clientId, string $mid, string $text, array $atts): bool
+{
+    $row = db_row("SELECT id FROM messages WHERE client_id=? AND ext_id=? AND type='text' AND body='[text]' LIMIT 1", [$clientId, $mid]);
+    if (!$row) return false;
+    $a = $atts[0] ?? null;
+    if ($a) {
+        $t = $a['type'] === 'file' ? 'document' : $a['type'];
+        db_run("UPDATE messages SET type=?, body=?, media_ref=? WHERE id=?", [$t, trim($text) !== '' ? $text : '[' . $t . ']', 'url:' . $a['payload']['url'], (int) $row['id']]);
+    } else {
+        db_run("UPDATE messages SET body=? WHERE id=?", [$text, (int) $row['id']]);
+    }
+    return true;
 }
 
 /**
