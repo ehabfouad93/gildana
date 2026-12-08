@@ -84,6 +84,8 @@ if (($_GET['js'] ?? '') === '1') {
     frameBox.style.maxHeight = small ? '100%' : 'calc(100vh - 110px)';
     frameBox.style.borderRadius = small ? '0' : '16px';
     if (!small) { frameBox.style.bottom = '76px'; frameBox.style[side] = '0'; }
+    // Full screen on a phone: the round button would sit on the send button. The chat's own × closes it.
+    btn.style.display = small && isOpen ? 'none' : '';
   }
   function tell(msg) { if (frame && frame.contentWindow) frame.contentWindow.postMessage({rv: K, a: msg}, BASE); }
   function open() {
@@ -93,13 +95,13 @@ if (($_GET['js'] ?? '') === '1') {
       frame.style.cssText = 'width:100%;height:100%;border:0;display:block';
       frameBox.appendChild(frame);
     }
-    fit(); frameBox.style.display = 'block'; isOpen = true; btn.innerHTML = ICON_X; btn.appendChild(badge); badge.style.display = 'none';
+    isOpen = true; fit(); frameBox.style.display = 'block'; btn.innerHTML = ICON_X; btn.appendChild(badge); badge.style.display = 'none';
     if (teaser) teaser.style.display = 'none';
     try { sessionStorage.setItem('rv_open_' + K, '1'); } catch (e) {}
     tell('open');
   }
   function close() {
-    frameBox.style.display = 'none'; isOpen = false; btn.innerHTML = ICON_CHAT; btn.appendChild(badge);
+    frameBox.style.display = 'none'; isOpen = false; btn.style.display = ''; btn.innerHTML = ICON_CHAT; btn.appendChild(badge);
     try { sessionStorage.removeItem('rv_open_' + K); } catch (e) {}
     tell('close');
   }
@@ -149,7 +151,7 @@ $boot = ['k' => $key, 'api' => $base . '/widget_api.php', 'page' => $page, 'cont
 <html lang="<?= $ar ? 'ar' : 'en' ?>" dir="<?= $dir ?>">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title><?= e($s['title']) ?></title>
 <style>
@@ -199,7 +201,7 @@ $boot = ['k' => $key, 'api' => $base . '/widget_api.php', 'page' => $page, 'cont
   .btn{font:inherit;border:0;border-radius:10px;padding:8px 14px;cursor:pointer;background:var(--brand);color:var(--on-brand);font-weight:600}
   .btn.ghost{background:transparent;color:var(--muted)}
   .err{color:#DC2626;font-size:12.5px}
-  footer{flex:0 0 auto;background:var(--surface);border-top:1px solid var(--line);padding:10px 12px 8px}
+  footer{flex:0 0 auto;background:var(--surface);border-top:1px solid var(--line);padding:10px 12px max(8px, env(safe-area-inset-bottom))}
   form.send{display:flex;gap:8px;align-items:flex-end}
   textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;background:var(--bg);color:var(--ink);max-height:120px;min-height:42px;line-height:1.4}
   .go{width:42px;height:42px;border-radius:12px;border:0;background:var(--brand);color:var(--on-brand);cursor:pointer;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
