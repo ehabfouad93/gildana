@@ -8,6 +8,7 @@ declare(strict_types=1);
 require __DIR__ . '/_init.php';
 require_once __DIR__ . '/../includes/access_request.php';
 require_once __DIR__ . '/../includes/client_account.php';
+require_once __DIR__ . '/../includes/welcome.php';
 
 $ready = access_requests_ready();
 $statuses = access_request_statuses();
@@ -41,6 +42,16 @@ if ($ready && $_SERVER['REQUEST_METHOD'] === 'POST') {
             db_run("UPDATE access_requests SET status='converted', client_id=?, notes=?, updated_at=NOW() WHERE id=?", [$r['id'], $note, $id]);
             // Shown once, on the next page, so the login can be passed on — never stored in plain text.
             $_SESSION['ar_welcome'] = ['id' => $id, 'email' => strtolower(trim((string) $_POST['email'])), 'password' => (string) $_POST['password']];
+            // Welcome to Revenect: the login by WhatsApp and by email, from our own account.
+            $sendWa = !empty($_POST['welcome_wa']); $sendMail = !empty($_POST['welcome_email']);
+            if ($sendWa || $sendMail) {
+                $_SESSION['ar_welcome']['sent'] = welcome_send([
+                    'name' => (string) $R['name'], 'email' => strtolower(trim((string) $_POST['email'])), 'password' => (string) $_POST['password'],
+                    'phone' => trim((string) ($_POST['contact_phone'] ?? '')) ?: (string) $R['phone'],
+                    'to_email' => trim((string) ($_POST['contact_email'] ?? '')) ?: (string) $R['email'],
+                    'country' => (string) ($_POST['default_country'] ?? ''),
+                ], $sendWa, $sendMail);
+            }
             flash('Client "' . trim((string) $_POST['name']) . '" created from the request.');
             redirect('requests.php?id=' . $id);
         }
@@ -106,7 +117,16 @@ page_head('Requests');
 
   <?php if ($welcome): ?>
     <div class="alert success" style="margin-top:14px">
-      <strong>Account ready.</strong> Send these login details to <?= e($R['name']) ?> — the password is shown only this once.
+      <strong>Account ready.</strong>
+      <?php $sent = array_filter((array) ($welcome['sent'] ?? [])); ?>
+      <?php if ($sent): ?>
+        <ul class="wl-sent" style="margin:6px 0 8px;padding:0;list-style:none">
+          <?php foreach (['wa' => 'WhatsApp', 'email' => 'Email'] as $k => $lbl): if (empty($sent[$k])) continue; ?>
+            <li style="color:<?= $sent[$k]['ok'] ? 'inherit' : 'var(--danger,#b91c1c)' ?>"><?= $sent[$k]['ok'] ? '✓' : '✕' ?> <strong><?= $lbl ?>:</strong> <?= e($sent[$k]['msg']) ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
+      <?= $sent && !in_array(false, array_column($sent, 'ok'), true) ? 'The welcome went out. You can still copy the login below' : 'Send these login details to ' . e($R['name']) ?> — the password is shown only this once.
       <?php $msg = "Hi " . $R['name'] . ", your " . brand_name() . " account is ready.\n\nSign in: " . seo_site_url() . "/login.php\nEmail: " . $welcome['email'] . "\nPassword: " . $welcome['password'] . "\n\nPlease change the password after your first sign-in."; ?>
       <div class="int-copy"><code id="ar-welcome" style="white-space:pre-wrap"><?= e($msg) ?></code><button type="button" class="btn btn-primary btn-sm" data-copy="ar-welcome">Copy</button></div>
       <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
@@ -170,6 +190,13 @@ page_head('Requests');
       <div class="field"><span class="lbl">Low-credit alert below</span><input type="number" name="low_credit_threshold" min="0" value="<?= $pv('low_credit_threshold', '100') ?>"></div>
       <div class="field"><span class="lbl">Login email *</span><input type="email" name="email" autocomplete="off" required value="<?= $pv('email', strtolower($R['email'])) ?>"></div>
       <div class="field"><span class="lbl">Login password *</span><input autocomplete="new-password" type="password" name="password" required minlength="8" value="<?= $pv('password', client_account_password()) ?>"><div class="hint">You will see it once more after creating, to send to them.</div></div>
+    </div>
+    <?php $ws = welcome_status(); ?>
+    <div class="section-label">Welcome message</div>
+    <div class="wl-opts" style="display:flex;flex-direction:column;gap:6px;margin-bottom:6px">
+      <label class="check"><input type="checkbox" name="welcome_wa" value="1"<?= $ws['wa'] === '' ? ' checked' : ' disabled' ?>> Send the welcome and login on WhatsApp<?php if ($ws['wa'] !== ''): ?> <span class="text-muted" style="font-size:12px">— <?= e($ws['wa']) ?></span><?php endif; ?></label>
+      <label class="check"><input type="checkbox" name="welcome_email" value="1"<?= $ws['email'] === '' ? ' checked' : ' disabled' ?>> Send the welcome and login by email<?php if ($ws['email'] !== ''): ?> <span class="text-muted" style="font-size:12px">— <?= e($ws['email']) ?></span><?php endif; ?></label>
+      <a href="settings.php#welcome" class="text-muted" style="font-size:12px">Edit the welcome messages</a>
     </div>
     <div class="dlg-btns">
       <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">Cancel</button>

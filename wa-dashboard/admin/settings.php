@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/_init.php';
 require_once __DIR__ . '/../includes/profile.php';
 require_once __DIR__ . '/../includes/push.php';
+require_once __DIR__ . '/../includes/welcome.php';
 require_once __DIR__ . '/../assets/icons/generate.php';   // icons_build()
 
 $me  = current_user();
@@ -99,6 +100,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($sec !== '') setting_set('zoho_client_secret', encrypt_secret($sec));
         flash('Connected apps settings saved.');
         redirect('settings.php#apps');
+    }
+
+    if ($action === 'save_welcome') {
+        welcome_save($_POST);
+        flash('Welcome messages saved.');
+        redirect('settings.php#welcome');
     }
 
     if ($action === 'save_email') {
@@ -230,7 +237,7 @@ if ($ok):  ?><div class="alert success"><?= e($ok) ?></div><?php endif; ?>
         <div style="font-weight:600;font-size:13.5px"><?= e($label) ?></div>
         <div class="text-muted" style="font-size:12px;margin-bottom:8px"><?= $hint ?></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <form method="post" enctype="multipart/form-data" style="display:flex;gap:8px;align-items:center">
+          <form method="post" enctype="multipart/form-data" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="upload_brand">
             <input type="hidden" name="slot" value="<?= e($slot) ?>">
@@ -469,6 +476,39 @@ if ($ok):  ?><div class="alert success"><?= e($ok) ?></div><?php endif; ?>
   <form method="post" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><?= csrf_field() ?><input type="hidden" name="action" value="save_email">
     <div class="field" style="margin:0"><span class="lbl">Emails per 1 credit</span><input type="number" min="1" max="1000" name="email_per_credit" value="<?= e(setting_get('email_per_credit') ?: '1') ?>"></div>
     <button class="btn btn-primary btn-sm">Save</button></form>
+</div>
+
+<?php $wc = welcome_cfg(); $wsend = welcome_sender($wc); $wst = welcome_status($wc); ?>
+<div class="card" id="welcome">
+  <h2>Welcome messages</h2>
+  <p class="text-muted" style="font-size:12.5px;margin:-6px 0 12px">When you convert a request into a client (Requests → Convert to client), the new client gets a welcome with their login on WhatsApp and by email — sent from one of your own Revenect accounts, through its WhatsApp number and its mail server (its Settings → Email).
+    Placeholders: <code>{name}</code> <code>{email}</code> <code>{password}</code> <code>{login_url}</code> <code>{brand}</code>.</p>
+  <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="save_welcome">
+    <div class="grid2">
+      <div class="field"><span class="lbl">Send from account</span>
+        <select name="client_id"><option value="0">— choose —</option>
+          <?php foreach (db_all("SELECT id, name FROM clients WHERE status='active' ORDER BY name") as $c): ?><option value="<?= (int) $c['id'] ?>"<?= (int) $wc['client_id'] === (int) $c['id'] ? ' selected' : '' ?>><?= e($c['name']) ?></option><?php endforeach; ?>
+        </select><div class="hint">Save after choosing it to see its numbers and templates.</div></div>
+      <div class="field"><span class="lbl">WhatsApp number</span>
+        <select name="line"><option value="">Its usual number</option>
+          <?php if ($wsend): foreach (wa_lines($wsend) as $k => $l): ?><option value="<?= e((string) $k) ?>"<?= $wc['line'] === (string) $k ? ' selected' : '' ?>><?= e($l['label'] . ($l['phone'] !== '' ? ' (' . $l['phone'] . ')' : '')) ?></option><?php endforeach; endif; ?>
+        </select></div>
+    </div>
+    <label class="check"><input type="checkbox" name="wa_on" value="1"<?= $wc['wa_on'] ? ' checked' : '' ?>> Send on WhatsApp</label>
+    <div class="field" style="margin-top:8px"><span class="lbl">WhatsApp message (company phone)</span><textarea name="wa_text" rows="6" dir="auto"><?= e($wc['wa_text']) ?></textarea></div>
+    <div class="field"><span class="lbl">Template (Business API number)</span>
+      <select name="template"><option value="">— none —</option>
+        <?php if ($wsend): foreach (welcome_templates($wsend) as $k => $lbl): ?><option value="<?= e($k) ?>"<?= $wc['template'] === $k ? ' selected' : '' ?>><?= e($lbl) ?></option><?php endforeach; endif; ?>
+      </select>
+      <div class="hint">The Business API can only start a chat with an approved template. Its variables are filled in order: {{1}} name, {{2}} login email, {{3}} password, {{4}} sign-in link. A company phone sends the message above instead.</div></div>
+    <label class="check"><input type="checkbox" name="email_on" value="1"<?= $wc['email_on'] ? ' checked' : '' ?>> Send by email</label>
+    <div class="field" style="margin-top:8px"><span class="lbl">Email subject</span><input type="text" name="subject" value="<?= e($wc['subject']) ?>"></div>
+    <div class="field"><span class="lbl">Email message</span><textarea name="email_text" rows="8" dir="auto"><?= e($wc['email_text']) ?></textarea></div>
+    <?php foreach (['wa' => 'WhatsApp', 'email' => 'Email'] as $k => $lbl): ?>
+      <div style="font-size:12.5px;margin:2px 0"><?= $wst[$k] === '' ? '<span style="color:var(--success,#15803d)">✓ ' . $lbl . ' ready</span>' : '<span class="text-muted">! ' . $lbl . ': ' . e($wst[$k]) . '</span>' ?></div>
+    <?php endforeach; ?>
+    <button class="btn btn-primary btn-sm" style="margin-top:10px">Save</button>
+  </form>
 </div>
 
 <div class="card">
