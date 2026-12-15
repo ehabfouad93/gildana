@@ -153,8 +153,12 @@ export const GENERAL_FIELDS: Field[] = [
   { key: "SMTP_PASS", label: "Mailbox password", secret: true },
   { key: "MAIL_FROM", label: "Send emails as (optional)", placeholder: "Gildana Insights <noreply@gildana.net>", help: "Defaults to the mailbox above." },
   { key: "ANTHROPIC_API_KEY", label: "Claude API key", secret: true, help: "GEO reviews, AI-visibility checks and Claude's interest suggestions." },
-  { key: "OPENAI_API_KEY", label: "OpenAI API key", secret: true, help: "Optional — adds OpenAI's interest suggestions next to Claude's. From platform.openai.com → API keys." },
+  { key: "OPENAI_API_KEY", label: "OpenAI API key", secret: true, help: "Optional — ChatGPT in the GEO \"are we the answer?\" checks (with web search), and OpenAI's interest suggestions next to Claude's. From platform.openai.com → API keys." },
   { key: "OPENAI_MODEL", label: "OpenAI model (optional)", placeholder: "gpt-6-astra", help: "The model id from your OpenAI account. Leave empty for the default." },
+  { key: "PERPLEXITY_API_KEY", label: "Perplexity API key", secret: true, help: "Optional — adds Perplexity to the GEO AI-visibility checks. From perplexity.ai → Settings → API." },
+  { key: "PERPLEXITY_MODEL", label: "Perplexity model (optional)", placeholder: "sonar", help: "Leave empty for sonar." },
+  { key: "GEMINI_API_KEY", label: "Gemini API key", secret: true, help: "Optional — adds Gemini (grounded with Google Search) to the GEO AI-visibility checks. From aistudio.google.com → Get API key." },
+  { key: "GEMINI_MODEL", label: "Gemini model (optional)", placeholder: "gemini-2.5-flash", help: "The model id from Google AI Studio. Leave empty for the default." },
   { key: "PAGESPEED_API_KEY", label: "PageSpeed Insights API key", secret: true, help: "Optional — higher quota for Core Web Vitals." },
 ];
 

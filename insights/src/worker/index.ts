@@ -112,9 +112,25 @@ async function websiteJob(): Promise<boolean> {
   return false;
 }
 
+/**
+ * Weekly SEO crawls: each site that has been crawled before (and has weekly
+ * crawls on) gets a new crawl 7 days after the last, plus its competitors.
+ */
+async function scheduleCrawls() {
+  const week = new Date(Date.now() - 7 * 86_400_000);
+  const sites = await db.site.findMany({ where: { autoCrawl: true, crawls: { some: { competitor: "", status: "done" } } }, select: { id: true, competitors: true } });
+  for (const s of sites) {
+    const last = await db.seoCrawl.findFirst({ where: { siteId: s.id, competitor: "" }, orderBy: { createdAt: "desc" } });
+    if (!last || last.createdAt > week || last.status === "queued" || last.status === "running") continue;
+    await db.seoCrawl.create({ data: { siteId: s.id, maxPages: last.maxPages } });
+    for (const comp of s.competitors) await db.seoCrawl.create({ data: { siteId: s.id, competitor: comp, maxPages: 40 } });
+  }
+}
+
 /** Re-checks every tracked AI question once a week. */
 async function scheduleVisibility() {
-  if (!claudeEnabled()) return;
+  const { enabledEngines } = await import("@/lib/ai-engines");
+  if (!enabledEngines().length) return;
   const due = await db.aiPrompt.findMany({ where: { results: { none: { checkedAt: { gt: new Date(Date.now() - 7 * 86_400_000) } } } }, take: 20 });
   for (const p of due) await runVisibility(p.id).catch((e) => console.error("[visibility]", e.message));
 }
@@ -183,6 +199,7 @@ async function main() {
         lastSchedule = Date.now();
         await schedule().catch((e) => console.error("[schedule]", e));
         await scheduleVisibility().catch((e) => console.error("[visibility]", e));
+        await scheduleCrawls().catch((e) => console.error("[seo] weekly crawls", e.message));
         await dailyOptimise().catch((e) => console.error("[audit]", e.message));
         await retention().catch((e) => console.error("[retention]", e.message));
         await resolveLeads({ budgetMs: 20_000 }).then((n) => n && console.log(`[customers] ${n} leads resolved into customer profiles`)).catch((e) => console.error("[customers]", e.message));

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { siteLabel } from "@/lib/site-origin";
 import { notFound } from "next/navigation";
 import { Filters } from "@/components/filters";
 import { SiteNav } from "@/components/site-nav";
@@ -31,7 +32,7 @@ export default async function Sessions({ params, searchParams }: { params: Promi
 
   return (
     <>
-      <SiteNav id={id} active="/recordings" name={site.name} domain={site.domain} />
+      <SiteNav id={id} active="/recordings" name={site.name} domain={siteLabel(site)} />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1">{Object.entries(SESSION_FILTERS).map(([k, l]) => <Link key={k} href={qs(c.sp, { f: k === "all" ? undefined : k })} className={`pill !px-3 !py-1.5 ${k === f ? "bg-accent text-white" : "bg-panel text-muted"}`}>{l}</Link>)}</div>
         <Filters t={c.t} companies={[]} range={c.range} days={c.one("days")} showPlatform={false} extra={{ ...(f !== "all" ? { f } : {}), ...(c.one("seg") ? { seg: c.one("seg") } : {}), ...(c.one("do") ? { do: c.one("do") } : {}) }} />

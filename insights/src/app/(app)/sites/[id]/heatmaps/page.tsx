@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { siteLabel } from "@/lib/site-origin";
 import { notFound } from "next/navigation";
 import { Chart } from "@/components/chart";
 import { lineOption } from "@/components/charts";
@@ -46,7 +47,7 @@ export default async function Heatmaps({ params, searchParams }: { params: Promi
 
   return (
     <>
-      <SiteNav id={id} active="/heatmaps" name={site.name} domain={site.domain} />
+      <SiteNav id={id} active="/heatmaps" name={site.name} domain={siteLabel(site)} />
       <div className="mb-4 flex flex-wrap items-end gap-2">
         <form method="get" className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="days" value={c.one("days")} /><input type="hidden" name="device" value={device} /><input type="hidden" name="mode" value={mode} />

@@ -107,6 +107,7 @@ export function openApi(baseUrl: string) {
           responses: { 200: okJson("{ text, by, suggestions }"), 422: err },
         },
       },
+      "/sites/{id}/access-log": { post: { summary: "Send a web server access log (plain text or gzip) for the AI-bot report", description: "nginx/Apache combined format. Counts for the days in the log replace earlier counts for those days. Needs the write permission.", tags: ["Websites"], parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], requestBody: { required: true, content: { "text/plain": { schema: { type: "string" } }, "application/gzip": { schema: { type: "string", format: "binary" } } } }, responses: { 200: okJson("{ lines, matched, days }"), 400: err, 404: err } } },
       "/events/batch": { post: { summary: "Record up to 500 events", tags: ["Events"], requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Batch" } } } }, responses: { 200: okJson("{ accepted, duplicates, failed: [{ index, error }] }"), 400: err } } },
     },
   };

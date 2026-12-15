@@ -12,7 +12,7 @@ Rule that applies everywhere: **the app suggests, a person approves.** Nothing c
 2. **Companies** → one company per brand/developer you manage. Assign each ad account to its company and set monthly budgets. Everything in the app can then be filtered per company.
 3. **Settings** → reporting currency, workspace logo, language.
 4. **Team** → invite people. Each person gets a role (owner / manager / viewer), the sections they can see, the companies they can see, and individual features (e.g. "See phone numbers and emails").
-5. **Websites** → add each site and paste the one-line tracking script in the site's `<head>`. Optional: call `gildana("identify", {...})` after a form submit and `gildana("consent", {...})` from your cookie banner.
+5. **Websites** → add each site — a whole domain (`example.com`) or one section of it (`example.com/project-x`, e.g. a project's pages) — and paste the one-line tracking script in the site's `<head>`. A section only counts its own pages, so the script can sit in the shared site template. Optional: call `gildana("identify", {...})` after a form submit and `gildana("consent", {...})` from your cookie banner.
 6. **Customers → CRM & conversions** → connect Revenect (or another CRM) by webhook, or import a CSV of its history.
 7. **Customers → Projects** → add your projects (name, aliases such as "porto sokhna, بورتو السخنة", price range) so leads, visits and CRM records are tagged by project.
 
@@ -76,6 +76,22 @@ Per site: analytics (visits, sources, pages, events, funnels), heatmaps (click, 
 - **Click a number** (Users, Sessions, Engaged, Bounce, Conversions — in tables and in the top cards) → **Sessions**: the list of exactly those visits (e.g. the 369 engaged visits from Paid social / facebook), with filters for engaged, bounced, converted, new/returning, with replay, rage or dead clicks.
 - **Pages tab**: click a page for its heatmap, its *Sessions* for the visits that viewed it, its *Entrances* to analyse the traffic that landed on it. **Events tab**: click an event to see who did it.
 - **Open a session** → its journey in order (every page with time and scroll, every click, form step and conversion), a replay when one was recorded, and a link to the **customer profile** when the visitor is known.
+
+### SEO (per website)
+Run a crawl (it re-runs **weekly** by itself; untick "Re-crawl weekly" to stop). Tabs:
+- **Issues** — every problem grouped and ranked (errors → warnings → notices), with **new / fixed since the last crawl**. Includes broken links (inside the site and to other sites), redirect chains, pages missing from or wrongly listed in the sitemap, near-duplicate pages, broken structured data, hreflang mistakes, pages buried more than 3 clicks deep and insecure resources.
+- **Pages & AI fixes** — the pages to fix first. **Suggest fixes with AI** writes a new title, meta description, H1, opening answer and FAQ (plus its structured data) from the page's own content; copy what you like and check the facts.
+- **Keyword opportunities** (needs Search Console) — searches you're close to the top for (positions 4–20) with the extra clicks you'd get at #3; pages that rank but aren't clicked (fix the title/description); two of your pages competing for the same search; pages losing clicks.
+- **Competitors** — add up to 3 competitor sites; they're crawled with your weekly crawl and compared side by side (SEO health, AI readiness, content depth, structured data, speed).
+- **Sitemap & robots.txt** — generated files to download and upload to the site. For robots.txt choose whether AI assistants may search the site (keep **Allow** to be cited in ChatGPT/Claude/Perplexity answers) and whether AI training bots may read it.
+- **Search Console** — queries and pages with clicks, impressions, CTR and position.
+
+### GEO — AI search (per website)
+- **Audit & review** — can AI assistants reach, understand and trust the site; a Claude review with priorities.
+- **Pages** — an AI-readiness score for every page and what to add (a direct answer at the top, questions with answers, facts, structure, schema, freshness).
+- **Ready-to-paste fixes** — llms.txt, Organization / LocalBusiness and WebSite structured data, and FAQ structured data per page, built from the site's own content.
+- **AI visibility** — the buyer questions you track are asked weekly in **Claude, ChatGPT, Perplexity and Gemini** (each needs its key in Admin → Platforms; **Test engines** checks them). You see whether the brand is named, its rank, whether the site is cited, which sources and competitors appear, **share of voice** per engine and a weekly trend. **Suggested questions** come from the audit and Search Console — click Track.
+- **AI bot visits** — upload the web server's access log (or send it daily with the API command shown) to see which AI crawlers read the site, how often, which pages, and how many got errors.
 
 ### Reports
 Build a report (accounts, campaign, rolling or fixed dates), download it, or create a **share link** for a client (read-only, can be revoked).

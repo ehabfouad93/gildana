@@ -20,27 +20,40 @@ export async function gscToken(params: Record<string, string>): Promise<{ access
   });
 }
 
-/** Picks the property matching the site: a domain property first, then the URL-prefix forms. */
-export async function gscPickProperty(accessToken: string, domain: string): Promise<string> {
+/** Picks the property matching the site: a domain property first, then the URL-prefix forms (the section's own prefix before the domain root). */
+export async function gscPickProperty(accessToken: string, domain: string, path = ""): Promise<string> {
   const r: any = await fetchJson("https://www.googleapis.com/webmasters/v3/sites", { headers: { Authorization: `Bearer ${accessToken}` } });
   const props: string[] = (r.siteEntry ?? []).map((s: any) => s.siteUrl);
   const d = domain.replace(/^www\./, "");
-  return props.find((p) => p === `sc-domain:${d}`) ?? props.find((p) => p.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") === d) ?? "";
+  const bare = (p: string) => p.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+  return props.find((p) => p === `sc-domain:${d}`) ?? (path ? props.find((p) => bare(p) === d + path) : undefined) ?? props.find((p) => bare(p) === d) ?? "";
 }
 
-const cache = new Map<string, { at: number; rows: any[] }>();
+type GscSite = { id: string; domain?: string; path?: string; gscProperty: string; gscRefreshEnc: string | null };
+export type GscRow = { keys: string[]; clicks: number; impressions: number; ctr: number; position: number };
+const cache = new Map<string, { at: number; rows: GscRow[] }>();
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export async function gscQuery(site: { id: string; gscProperty: string; gscRefreshEnc: string | null }, r: Range, dimension: "query" | "page" | "date" | "country" | "device", rowLimit = 250) {
+/** Search Analytics rows for any dimensions; a site limited to a path only gets its own pages. */
+export async function gscRows(site: GscSite, r: Range, dimensions: ("query" | "page" | "date" | "country" | "device")[], rowLimit = 250): Promise<GscRow[] | null> {
   if (!site.gscRefreshEnc || !site.gscProperty) return null;
-  const key = `${site.id}|${r.from}|${r.to}|${dimension}`;
+  const key = `${site.id}|${r.from}|${r.to}|${dimensions.join(",")}|${rowLimit}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.rows;
   const { access_token } = await gscToken({ grant_type: "refresh_token", refresh_token: decrypt(site.gscRefreshEnc) });
+  const filter = site.path && site.domain
+    ? { dimensionFilterGroups: [{ filters: [{ dimension: "page", operator: "includingRegex", expression: `^https?://(www\\.)?${esc(site.domain.replace(/^www\./, ""))}${esc(site.path)}([/?#]|$)` }] }] }
+    : {};
   const res: any = await fetchJson(`https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(site.gscProperty)}/searchAnalytics/query`, {
     method: "POST", headers: { Authorization: `Bearer ${access_token}`, "content-type": "application/json" },
-    body: JSON.stringify({ startDate: r.from, endDate: r.to, dimensions: [dimension], rowLimit }),
+    body: JSON.stringify({ startDate: r.from, endDate: r.to, dimensions, rowLimit, ...filter }),
   });
-  const rows = (res.rows ?? []).map((x: any) => ({ key: x.keys[0], clicks: x.clicks, impressions: x.impressions, ctr: x.ctr * 100, position: x.position }));
+  const rows: GscRow[] = (res.rows ?? []).map((x: any) => ({ keys: x.keys, clicks: x.clicks, impressions: x.impressions, ctr: x.ctr * 100, position: x.position }));
   cache.set(key, { at: Date.now(), rows });
   return rows;
+}
+
+export async function gscQuery(site: GscSite, r: Range, dimension: "query" | "page" | "date" | "country" | "device", rowLimit = 250) {
+  const rows = await gscRows(site, r, [dimension], rowLimit);
+  return rows?.map((x) => ({ key: x.keys[0], clicks: x.clicks, impressions: x.impressions, ctr: x.ctr, position: x.position })) ?? null;
 }

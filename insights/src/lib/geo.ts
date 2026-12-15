@@ -121,3 +121,48 @@ export function readAnswer(answer: string, brand: string, domain: string, source
   const cited = !!d && sources.some((s) => { try { const h = new URL(s).hostname.replace(/^www\./, ""); return h === d || h.endsWith("." + d); } catch { return false; } });
   return { mentioned, position: idx >= 0 ? idx + 1 : null, cited, competitors: [...new Set(names)].slice(0, 8) };
 }
+
+// ───────── per-page AI readiness ─────────
+
+export type PageGeo = { url: string; title: string; score: number; words: number; missing: string[] };
+
+/**
+ * How quotable one page is for an AI assistant: a direct answer up front,
+ * questions answered under headings, facts, structure, schema, freshness.
+ * Returns 0–100 and what to add, most valuable first.
+ */
+export function pageGeo(p: PageData, now = new Date()): PageGeo {
+  const checks: { ok: boolean; w: number; fix: string }[] = [];
+  const add = (ok: boolean, w: number, fix: string) => checks.push({ ok, w, fix });
+  add(p.leadWords >= 12 && p.leadWords <= 90, 14, "Open with a 1–3 sentence direct answer: what this page offers, for whom, where, at what price");
+  add(p.faqs.length >= 2, 14, "Add 3–6 questions buyers ask as H2/H3 headings, each answered in its first sentence");
+  add(/\d/.test(p.text) && /(%|egp|sar|aed|usd|\$|€|m²|sqm|km|minutes?|years?|سنة|جنيه|متر)/i.test(p.text), 12, "State concrete facts: prices, sizes, dates, distances, counts");
+  add(p.lists + p.tables > 0, 10, "Put specs, steps or comparisons in a list or table");
+  add(p.wordCount >= 400, 12, `Expand the page (${p.wordCount} words) with specifics people ask about`);
+  add(p.schemaTypes.some((t) => !["WebPage", "WebSite", "BreadcrumbList", "SiteNavigationElement"].includes(t)), 10, "Add structured data for what the page is about (Product/Offer, Service, FAQPage, Article…)");
+  add(!!p.title && !!p.description, 8, "Write a specific title and meta description");
+  const fresh = p.dateModified ? now.getTime() - new Date(p.dateModified).getTime() < 365 * 86_400_000 : false;
+  add(fresh, 8, "Show when the page was last updated (dateModified) and keep it current");
+  add(p.hasAuthor || p.outbound.length > 0, 6, "Show who stands behind the content, and link to sources for claims");
+  add(p.h1Count === 1, 6, "Use exactly one H1 that names the subject");
+  const total = checks.reduce((a, c) => a + c.w, 0);
+  const got = checks.reduce((a, c) => a + (c.ok ? c.w : 0), 0);
+  return { url: p.url, title: p.title, score: Math.round((got / total) * 100), words: p.wordCount, missing: checks.filter((c) => !c.ok).sort((a, b) => b.w - a.w).map((c) => c.fix) };
+}
+
+/** Share of voice from recorded answers: how often the brand is named vs the other names assistants list. */
+export function shareOfVoice(rows: { mentioned: boolean; competitors: string }[]) {
+  const names = new Map<string, number>();
+  let brand = 0;
+  for (const r of rows) {
+    if (r.mentioned) brand++;
+    for (const n of r.competitors.split(",").map((x) => x.trim()).filter(Boolean)) {
+      const k = n.toLowerCase();
+      names.set(k, (names.get(k) ?? 0) + 1);
+    }
+  }
+  const others = [...names.entries()].sort((a, b) => b[1] - a[1]);
+  const top = others.slice(0, 8).map(([name, n]) => ({ name, mentions: n, share: rows.length ? Math.round((n / rows.length) * 100) : 0 }));
+  const all = brand + others.reduce((a, [, n]) => a + n, 0);
+  return { answers: rows.length, brandMentions: brand, mentionRate: rows.length ? Math.round((brand / rows.length) * 100) : 0, share: all ? Math.round((brand / all) * 100) : 0, top };
+}

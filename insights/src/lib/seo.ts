@@ -11,6 +11,18 @@ export type PageData = {
   wordCount: number; internalLinks: number; externalLinks: number; images: number; imagesNoAlt: number;
   schemaTypes: string[]; hreflang: string[]; ogTitle: string; ogImage: string; viewport: boolean; links: string[];
   text: string; questionHeadings: number; lists: number; tables: number; hasAuthor: boolean; dateModified: string; outbound: string[];
+  /** Full outgoing URLs (deduplicated, capped), for the broken-link check. */
+  outLinks: string[];
+  /** Raw JSON-LD objects (flattened @graph) and the scripts that weren't valid JSON. */
+  schemas: Record<string, unknown>[]; schemaInvalid: number;
+  hreflangLinks: { lang: string; href: string }[];
+  /** http:// images, scripts, styles or frames on an https page. */
+  mixedContent: number;
+  /** Question headings with the text right under them (for FAQ schema and answer-first checks). */
+  faqs: { q: string; a: string }[];
+  /** Words in the first paragraph of the main content. */
+  leadWords: number;
+  phones: string[]; emails: string[]; social: string[]; ogDescription: string; icon: string;
 };
 
 const clean = (s: string | undefined | null) => (s ?? "").replace(/\s+/g, " ").trim();
@@ -35,6 +47,26 @@ function schemaTypes(root: HTMLElement): string[] {
   return [...types];
 }
 
+/** JSON-LD objects on the page, with @graph flattened; counts scripts that aren't valid JSON. */
+function jsonLd(root: HTMLElement): { objects: Record<string, unknown>[]; invalid: number } {
+  const objects: Record<string, unknown>[] = [];
+  let invalid = 0;
+  const add = (x: unknown) => {
+    if (Array.isArray(x)) return x.forEach(add);
+    if (x && typeof x === "object") {
+      const o = x as Record<string, unknown>;
+      if (Array.isArray(o["@graph"])) (o["@graph"] as unknown[]).forEach(add);
+      if (o["@type"]) objects.push(o);
+    }
+  };
+  for (const s of root.querySelectorAll('script[type="application/ld+json"]')) {
+    try { add(JSON.parse(s.text)); } catch { invalid++; }
+  }
+  return { objects: objects.slice(0, 30), invalid };
+}
+
+const SOCIAL = /(^|\.)(facebook\.com|instagram\.com|linkedin\.com|x\.com|twitter\.com|youtube\.com|tiktok\.com|snapchat\.com|wikipedia\.org|wikidata\.org)$/i;
+
 export function analyzeHtml(html: string, url: string, meta: { status: number; redirectTo?: string; ms: number; bytes: number }): PageData {
   const root = parse(html, { blockTextElements: { script: true, style: true, noscript: false } });
   const base = new URL(url);
@@ -43,6 +75,7 @@ export function analyzeHtml(html: string, url: string, meta: { status: number; r
 
   const links: string[] = [];
   const outbound: string[] = [];
+  const outLinks: string[] = [];
   let internal = 0, external = 0;
   for (const a of root.querySelectorAll("a[href]")) {
     const href = a.getAttribute("href") ?? "";
@@ -51,10 +84,27 @@ export function analyzeHtml(html: string, url: string, meta: { status: number; r
       const u = new URL(href, base);
       u.hash = "";
       if (u.hostname.replace(/^www\./, "") === base.hostname.replace(/^www\./, "")) { internal++; links.push(u.toString()); }
-      else { external++; outbound.push(u.hostname); }
+      else if (/^https?:$/.test(u.protocol)) { external++; outbound.push(u.hostname); outLinks.push(u.toString()); }
     } catch { /* malformed href */ }
   }
   const imgs = root.querySelectorAll("img");
+  const ld = jsonLd(root);
+  const https = base.protocol === "https:";
+  const mixed = https ? root.querySelectorAll("img[src],script[src],link[rel=stylesheet][href],iframe[src],source[src],video[src],audio[src]")
+    .filter((el) => /^http:\/\//i.test(el.getAttribute("src") ?? el.getAttribute("href") ?? "")).length : 0;
+  // Question headings and the first block of text after each one.
+  const faqs: { q: string; a: string }[] = [];
+  for (const h of root.querySelectorAll("h2,h3,h4,dt,summary")) {
+    const q = clean(h.text);
+    if (!(q.length > 8 && q.length < 200 && (/\?$|؟$/.test(q) || /^(what|how|why|when|where|who|which|can|does|do|is|are|ما|ماذا|كيف|لماذا|متى|أين|هل|كم)\b/i.test(q)))) continue;
+    let a = "";
+    for (let n = h.nextElementSibling; n && !/^H[1-4]$/.test(n.tagName) && a.length < 600; n = n.nextElementSibling) a += " " + clean(n.text);
+    if (!a && h.tagName === "SUMMARY") a = clean(h.parentNode?.text ?? "").replace(q, "");
+    if (a.trim()) faqs.push({ q, a: a.trim().slice(0, 600) });
+  }
+  const main = root.querySelector("main, article, [role=main]") ?? root.querySelector("body") ?? root;
+  const firstP = main.querySelectorAll("p").map((x) => clean(x.text)).find((t) => t.split(" ").length >= 8) ?? "";
+  const rawText = clean((root.querySelector("body") ?? root).text);
   const body = root.querySelector("body") ?? root;
   for (const n of body.querySelectorAll("script,style,noscript,svg")) n.remove();
   const text = clean(body.text);
@@ -75,6 +125,17 @@ export function analyzeHtml(html: string, url: string, meta: { status: number; r
     hasAuthor: !!root.querySelector('meta[name="author"], [rel="author"], [itemprop="author"], .author, .byline') || /"author"\s*:/.test(html),
     dateModified: head('meta[property="article:modified_time"]') || (html.match(/"dateModified"\s*:\s*"([^"]+)"/)?.[1] ?? ""),
     outbound: [...new Set(outbound)],
+    outLinks: [...new Set(outLinks)].slice(0, 100),
+    schemas: ld.objects, schemaInvalid: ld.invalid,
+    hreflangLinks: root.querySelectorAll('link[rel="alternate"][hreflang]').map((l) => ({ lang: (l.getAttribute("hreflang") ?? "").trim(), href: (() => { try { return new URL(l.getAttribute("href") ?? "", base).toString(); } catch { return ""; } })() })),
+    mixedContent: mixed,
+    faqs: faqs.slice(0, 20),
+    leadWords: firstP ? firstP.split(" ").length : 0,
+    phones: [...new Set([...(root.querySelectorAll('a[href^="tel:"]').map((a) => (a.getAttribute("href") ?? "").slice(4).trim())), ...(rawText.match(/\+\d[\d\s-]{8,16}\d/g) ?? [])])].slice(0, 5),
+    emails: [...new Set([...(root.querySelectorAll('a[href^="mailto:"]').map((a) => (a.getAttribute("href") ?? "").slice(7).split("?")[0].trim())), ...(rawText.match(/[\w.+-]+@[\w-]+\.[\w.]+/g) ?? [])])].filter((e) => !/\.(png|jpg|webp)$/i.test(e)).slice(0, 5),
+    social: [...new Set(outLinks.filter((u) => { try { return SOCIAL.test(new URL(u).hostname); } catch { return false; } }).map((u) => u.replace(/\/$/, "")))].slice(0, 10),
+    ogDescription: head('meta[property="og:description"]'),
+    icon: (() => { const h = root.querySelector('link[rel="apple-touch-icon"], link[rel="icon"], link[rel="shortcut icon"]')?.getAttribute("href"); try { return h ? new URL(h, base).toString() : ""; } catch { return ""; } })(),
   };
 }
 

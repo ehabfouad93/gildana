@@ -527,6 +527,9 @@ model Site {
   company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name          String
   domain        String // host without scheme, e.g. example.com — subdomains are accepted too
+  path          String   @default("") // "" = the whole domain; "/project-x" = only pages under that path
+  competitors   String[] @default([]) // up to 3 competitor sites ("domain" or "domain/path") for the SEO comparison
+  autoCrawl     Boolean  @default(true) // re-crawl weekly once a first crawl has run
   trackingKey   String   @unique
   replay        Boolean  @default(false) // record sessions for replay
   replayRate    Int      @default(20) // percent of sessions recorded
@@ -542,6 +545,7 @@ model Site {
   crawls    SeoCrawl[]
   geoAudits GeoAudit[]
   prompts   AiPrompt[]
+  botHits   AiBotHit[]
 
   @@index([companyId])
 }
@@ -675,6 +679,7 @@ model SeoCrawl {
   id         String    @id @default(cuid())
   siteId     String
   site       Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  competitor String    @default("") // "" = the site itself; otherwise the competitor crawled for the comparison
   status     String    @default("queued") // queued | running | done | failed
   maxPages   Int       @default(200)
   pagesDone  Int       @default(0)
@@ -715,6 +720,8 @@ model SeoPage {
   hreflang      String   @default("")
   ogTitle       String   @default("")
   depth         Int      @default(0)
+  aiSuggestion  Json? // Claude's suggested title, description, H1 and FAQ for this page
+  lastmod       String   @default("") // from dateModified or the Last-Modified header, for the generated sitemap
 
   @@index([crawlId])
 }
@@ -741,6 +748,7 @@ model GeoAudit {
   score      Int?
   checks     Json?
   aiReview   String    @default("")
+  pages      Json? // per-page AI readiness and what the generators need (FAQs, contacts, social links)
   error      String    @default("")
   createdAt  DateTime  @default(now())
   finishedAt DateTime?
@@ -769,6 +777,7 @@ model AiVisibility {
   position    Int? // 1-based order of the brand among brands named, when listed
   cited       Boolean  @default(false) // the brand's domain appears as a source
   competitors String   @default("")
+  sources     String   @default("") // cited domains, comma separated
   answer      String
   checkedAt   DateTime @default(now())
 
@@ -1615,4 +1624,19 @@ model FollowUp {
   decidedAt   DateTime?
 
   @@index([clientId, status])
+}
+
+/// AI crawler requests to the site, read from its web server's access log (by user agent).
+model AiBotHit {
+  id     String   @id @default(cuid())
+  siteId String
+  site   Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  day    DateTime @db.Date
+  bot    String
+  path   String
+  status Int
+  hits   Int
+
+  @@unique([siteId, day, bot, path, status])
+  @@index([siteId, day])
 }

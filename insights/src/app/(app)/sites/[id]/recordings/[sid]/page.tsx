@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { siteLabel } from "@/lib/site-origin";
 import { ReplayPlayer } from "@/components/replay-player";
 import { SiteNav } from "@/components/site-nav";
 import Link from "next/link";
@@ -47,7 +48,7 @@ export default async function SessionView({ params }: { params: Promise<{ id: st
 
   return (
     <>
-      <SiteNav id={id} active="/recordings" name={site.name} domain={site.domain} />
+      <SiteNav id={id} active="/recordings" name={site.name} domain={siteLabel(site)} />
       <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
         <div className={s.hasReplay ? "card" : "card self-start"}>
           {s.hasReplay ? <ReplayPlayer url={`/api/sites/${id}/replay/${encodeURIComponent(decodeURIComponent(sid))}`} /> : <><p className="mb-3 text-xs text-muted">No replay was recorded for this session — here is everything the visitor did, in order.</p>{journeyList}</>}

@@ -5,6 +5,7 @@ import { writeEvents, writeLeaves, writePageviews, type Leave, type Pageview } f
 import { customerOfVisitor, identifyVisitor, recordConsent } from "@/modules/customers/service";
 import { enqueueRefresh } from "@/lib/queue";
 import { isKeyWebEvent } from "@/modules/customers/profile";
+import { inScope } from "@/lib/site-origin";
 
 // ───────── classification (pure, unit-tested) ─────────
 
@@ -50,7 +51,7 @@ export function hostOf(u: string): string {
 /** The page's origin must be the site's domain or one of its subdomains. */
 export function originAllowed(origin: string, domain: string): boolean {
   const h = hostOf(origin);
-  const d = domain.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").toLowerCase();
+  const d = domain.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").replace(/:\d+$/, "").toLowerCase();
   return !!h && (h === d || h.endsWith("." + d));
 }
 
@@ -82,13 +83,13 @@ export type Payload = z.infer<typeof payloadSchema>;
 const CLICK_IDS = ["gclid", "fbclid", "ttclid", "li_fat_id", "ScCid", "msclkid", "dclid", "sapid"];
 
 // Site lookups are hot (every beacon); cache briefly.
-type SiteRef = { id: string; domain: string; companyId: string; clientId: string };
+type SiteRef = { id: string; domain: string; path?: string; companyId: string; clientId: string };
 const siteCache = new Map<string, { at: number; site: SiteRef | null }>();
 export async function siteByKey(key: string): Promise<SiteRef | null> {
   const c = siteCache.get(key);
   if (c && Date.now() - c.at < 60_000) return c.site;
-  const row = await db.site.findUnique({ where: { trackingKey: key }, select: { id: true, domain: true, companyId: true, company: { select: { clientId: true } } } });
-  const site = row ? { id: row.id, domain: row.domain, companyId: row.companyId, clientId: row.company.clientId } : null;
+  const row = await db.site.findUnique({ where: { trackingKey: key }, select: { id: true, domain: true, path: true, companyId: true, company: { select: { clientId: true } } } });
+  const site = row ? { id: row.id, domain: row.domain, path: row.path, companyId: row.companyId, clientId: row.company.clientId } : null;
   siteCache.set(key, { at: Date.now(), site });
   return site;
 }
@@ -99,10 +100,16 @@ type Meta = { ua: string; country: string; city: string };
  * Writes one beacon. The session row is created by its first page view and
  * updated by everything after; goals are evaluated as events arrive.
  */
-export async function ingest(site: SiteRef, p: Payload, meta: Meta) {
+export async function ingest(site: SiteRef, payload: Payload, meta: Meta) {
+  let p = payload;
   const siteId = site.id, siteDomain = site.domain;
   const ua = parseUA(meta.ua);
   if (ua.bot) return;
+  // A site limited to a path (example.com/project-x) ignores the rest of the domain.
+  if (site.path) {
+    p = { ...p, e: p.e.filter((e) => inScope(site.path!, e.p)) };
+    if (!p.e.length) return;
+  }
   const sid = `${siteId}:${p.s}`;
   const now = new Date();
   // Clamp client clocks: never in the future, never more than a day old.

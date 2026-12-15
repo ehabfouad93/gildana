@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { siteLabel } from "@/lib/site-origin";
 import { notFound } from "next/navigation";
 import { Chart } from "@/components/chart";
 import { barOption, donutOption, lineOption } from "@/components/charts";
@@ -52,7 +53,7 @@ export default async function Analytics({ params, searchParams }: { params: Prom
 
   return (
     <>
-      <SiteNav id={id} active="/analytics" name={site.name} domain={site.domain} />
+      <SiteNav id={id} active="/analytics" name={site.name} domain={siteLabel(site)} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <nav className="flex flex-wrap gap-1">
           {Object.entries(TABS).map(([k, label]) => (

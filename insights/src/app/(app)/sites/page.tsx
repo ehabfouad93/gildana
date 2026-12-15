@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { siteLabel } from "@/lib/site-origin";
 import { createSiteAction } from "@/app/actions/sites";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
@@ -20,7 +21,7 @@ export default async function Sites() {
         {sites.map((s) => (
           <Link key={s.id} href={`/sites/${s.id}/analytics`} className="card transition hover:shadow-md">
             <div className="flex items-center gap-2"><b>{s.name}</b>{s.isDemo && <span className="pill bg-amber-100 text-amber-800">demo</span>}</div>
-            <div className="text-sm text-muted">{s.domain} · {s.company.name}</div>
+            <div className="text-sm text-muted">{siteLabel(s)} · {s.company.name}</div>
             <div className="mt-3 text-2xl font-semibold tabular-nums">{s._count.sessions.toLocaleString()}</div>
             <div className="text-xs text-muted">sessions, last 30 days</div>
           </Link>
@@ -29,7 +30,7 @@ export default async function Sites() {
       {canEdit(v) && (
         <form action={createSiteAction} className="card mt-4 grid items-end gap-3 md:grid-cols-4">
           <div><label className="label">Company</label><select className="input" name="companyId" required>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-          <div><label className="label">Domain</label><input className="input" name="domain" placeholder="example.com" required /></div>
+          <div><label className="label">Address</label><input className="input" name="domain" placeholder="example.com or example.com/project-x" required /><p className="mt-1 text-xs text-muted">A whole domain, or one section of it (e.g. a project&apos;s pages under /project-x). Tracking, SEO and GEO then stay inside that section.</p></div>
           <div><label className="label">Name</label><input className="input" name="name" placeholder="Main website" /></div>
           <button className="btn">Add website</button>
         </form>

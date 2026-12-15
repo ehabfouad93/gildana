@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   if (!site) return NextResponse.redirect(publicUrl("/sites", req));
   try {
     const t = await gscToken({ grant_type: "authorization_code", code: url.searchParams.get("code") ?? "", redirect_uri: redirectUri("gsc") });
-    const property = await gscPickProperty(t.access_token, site.domain);
+    const property = await gscPickProperty(t.access_token, site.domain, site.path);
     await db.site.update({ where: { id: site.id }, data: { gscProperty: property, ...(t.refresh_token ? { gscRefreshEnc: encrypt(t.refresh_token) } : {}) } });
     return NextResponse.redirect(publicUrl(`/sites/${site.id}/seo?gsc=${property ? "connected" : "no-property"}`, req));
   } catch (e) {

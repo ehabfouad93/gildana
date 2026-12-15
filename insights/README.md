@@ -25,7 +25,7 @@ Roles: **Admin** (Gildana — sees every client, opens any client's dashboard), 
 | Audiences | `/audiences` every interest, audience, job title, keyword and placement ranked across all campaigns |
 | Google | `/google` keyword (with quality score), search term and Display/YouTube placement performance |
 | Reports | `/reports` build a report for the whole client, one company, one platform or one campaign; rolling or fixed range; optional password and expiry → live link `/s/[token]` with *Download PDF* |
-| Websites | `/sites` → per site: **Setup** (tracking code, goals, replay) · **Analytics** (realtime, users/sessions/bounce/conversions vs previous period, channels incl. *AI assistants*, acquisition, pages, audience, events, funnels, **Ads → site**: ad spend joined to on-site behaviour by `utm_campaign`) · **Heatmaps** (clicks, rage and dead clicks, scroll reach, top elements; per device, over a live frame or a captured snapshot) · **Recordings** (journey timeline + rrweb replay) · **SEO** (crawler, issues, pages, Core Web Vitals, Search Console queries/pages) · **GEO** (AI-crawler access, llms.txt, schema, answer-ready content, trust; Claude review; weekly AI-visibility checks of buyer questions) |
+| Websites | `/sites` → per site: **Setup** (tracking code, goals, replay) · **Analytics** (realtime, users/sessions/bounce/conversions vs previous period, channels incl. *AI assistants*, acquisition, pages, audience, events, funnels, **Ads → site**: ad spend joined to on-site behaviour by `utm_campaign`) · **Heatmaps** (clicks, rage and dead clicks, scroll reach, top elements; per device, over a live frame or a captured snapshot) · **Recordings** (journey timeline + rrweb replay) · **SEO** (technical audit with new/fixed per crawl, AI page fixes, keyword opportunities, competitors, sitemap/robots.txt generator, Search Console) · **GEO** (audit, per-page AI readiness, ready-to-paste llms.txt/JSON-LD, AI visibility in Claude/ChatGPT/Perplexity/Gemini with share of voice, AI-bot visits from access logs) |
 | Setup | `/connections` connect logins (OAuth) and assign each ad account to a company · `/companies` |
 | Admin | `/admin/clients`, `/admin/clients/[id]` (users, settings), `/admin/health` (sync jobs, expired tokens) |
 
@@ -166,16 +166,30 @@ Programmatic buying goes through DSP partners — no own bidder. Advertisers on 
 
 ## SEO and GEO
 
-Crawls and audits are queued from the site pages and run in the worker. The crawler respects robots.txt, follows the sitemap and internal links, and records per-page facts and issues. Optional:
+A website is a domain or **one section of a domain** (`example.com/project-x`): tracking only counts pages under the path (so the code can sit in a shared template), and the SEO crawl, GEO audit, Search Console data and AI-bot log stay inside it. Two sites can track different sections of the same domain.
+
+Crawls and audits are queued from the site pages and run in the worker. The crawler respects robots.txt, follows the sitemap (including sitemap indexes) and internal links, and records per-page facts and issues.
+
+- **Technical audit**: on-page issues plus broken internal links (on the page that has them), outgoing links that are gone (404/410/5xx or a domain that doesn't exist — sites that block crawlers aren't counted), redirect chains and links to redirects, sitemap coverage (listed pages that fail, redirect or are noindex; indexable pages missing from it), near-duplicate pages (SimHash), structured data that isn't valid JSON or misses required fields, hreflang codes / return links / self-reference, pages more than 3 clicks deep, mixed content. Each crawl shows what's **new and fixed** since the previous one; sites re-crawl **weekly** (switchable).
+- **Pages & AI fixes**: the pages with the heaviest issues first; "Suggest fixes" has Claude (or OpenAI) write a title, meta description, H1, opening answer, FAQ (with FAQPage JSON-LD) and target searches from the live page — facts only from the page.
+- **Keyword opportunities** (Search Console, last 28 days): searches on positions 4–20 with the extra clicks of reaching #3, ranking pages with a CTR under half the usual for their position, searches where 2+ pages compete, and pages that lost 30%+ of clicks vs the 28 days before.
+- **Competitors**: up to 3 sites (or sections), crawled 40 pages each with the weekly crawl: SEO health, AI readiness, content depth, structured data, FAQs, errors, speed, Core Web Vitals, sitemap/robots/llms.txt side by side.
+- **Sitemap & robots.txt**: generated from the crawl's indexable pages (with lastmod) and a robots.txt with separate choices for AI assistants' search (needed to be cited) and AI training bots, plus paths to keep out — preview, copy or download.
+- **GEO**: the audit reads up to 30 pages of the section; each page gets an AI-readiness score with what to add. **Ready-to-paste fixes**: llms.txt, Organization (or LocalBusiness…) and WebSite JSON-LD, and FAQPage JSON-LD per page, built from the site's own content. **AI visibility** asks every connected assistant — Claude (with and without web search), ChatGPT (Responses API with web search), Perplexity and Gemini (grounded with Google Search) — each tracked question weekly: brand named, rank, site cited, sources, other names; share of voice per engine and a weekly trend; suggested questions from the audit and Search Console. "Test engines" checks each key and response format. **AI bot visits**: upload the web server access log (nginx/Apache combined, plain or .gz) or send it daily to `POST /api/v1/sites/{id}/access-log` (API key with "write"); hits per bot (GPTBot, ClaudeBot, PerplexityBot, OAI-SearchBot, Google-Extended…), per day, per page and error rate. Bots are recognised by user agent.
+
+Optional:
 
 | Env | Enables |
 |---|---|
 | `CHROMIUM_PATH` | heatmap page snapshots and the GEO "readable without JavaScript" render check (any Chrome/Chromium binary; `npx playwright-core install chromium` also works) |
 | `PAGESPEED_API_KEY` | higher PageSpeed Insights quota for Core Web Vitals (works without a key at low volume; public sites only) |
 | `GSC_CLIENT_ID`, `GSC_CLIENT_SECRET` | Search Console connect (falls back to the Google Ads OAuth client); redirect URI `{APP_URL}/api/oauth/gsc/callback` |
-| `ANTHROPIC_API_KEY` | Claude GEO review and AI-visibility checks (`CLAUDE_MODEL`, default `claude-opus-5-5`); refused requests use the API's server-side fallback |
+| `ANTHROPIC_API_KEY` | Claude GEO review, suggested questions, per-page AI fixes and AI-visibility checks (`CLAUDE_MODEL`, default `claude-opus-5-5`); refused requests use the API's server-side fallback |
+| `OPENAI_API_KEY` (`OPENAI_MODEL`) | ChatGPT in AI visibility (with web search) and AI fixes when Claude isn't set |
+| `PERPLEXITY_API_KEY` (`PERPLEXITY_MODEL`, default `sonar`) | Perplexity in AI visibility |
+| `GEMINI_API_KEY` (`GEMINI_MODEL`, default `gemini-2.5-flash`) | Gemini grounded with Google Search in AI visibility |
 
-AI visibility asks each tracked question with web search and from model knowledge, and records whether the brand is named, its rank in the list, whether the site is cited, and which competitors were named. It runs weekly for every tracked question, or on demand.
+All keys can also be set in Admin → Platforms. The ChatGPT, Perplexity and Gemini connectors follow those APIs' published HTTP formats and read several known response layouts; use "Test engines" on the GEO page after adding a key.
 
 ## Running it as a SaaS
 
