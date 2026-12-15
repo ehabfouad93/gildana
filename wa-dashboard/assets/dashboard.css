@@ -2131,6 +2131,11 @@ a.viz-kpi:hover { border-color: var(--brand); }
 .ee-dev { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
 .ee-dev button { border: 0; background: transparent; padding: 5px 12px; cursor: pointer; color: inherit; font-size: 12.5px; }
 .ee-dev button.on { background: var(--accent, #7c3aed); color: #fff; }
+.ee-imp { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 10px; }
+.ee-imp-st { font-size: 12.5px; line-height: 1.5; padding: 8px 10px; border-radius: 8px; margin: 0 0 10px; background: var(--surface-2, rgba(127,127,127,.08)); overflow-wrap: anywhere; }
+.ee-imp-st.good { background: var(--tint-green, #e7f8ee); color: var(--tint-green-ink, #166534); }
+.ee-imp-st.warn { background: var(--tint-warn, #fff7e6); color: var(--tint-warn-ink, #8a5a00); }
+.ee-imp-st.bad { background: var(--danger-bg, #fdecec); color: var(--danger, #b91c1c); }
 .ee-frame-wrap { background: #e5e7eb; border-radius: 12px; padding: 10px; display: flex; justify-content: center; }
 .ee-frame-wrap iframe { width: 100%; height: 640px; border: 0; border-radius: 8px; background: #fff; transition: width .2s; }
 .ee-frame-wrap.phone iframe { width: 375px; max-width: 100%; }

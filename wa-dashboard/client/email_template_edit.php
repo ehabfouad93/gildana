@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/_init.php';
 require_once __DIR__ . '/../includes/email.php';
 require_once __DIR__ . '/../includes/email_blocks.php';
+require_once __DIR__ . '/../includes/email_import.php';
 
 /**
  * The email editor. One design, three ways to work on it:
@@ -22,6 +23,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
     $mode = ($_POST['mode'] ?? '') === 'html' ? 'html' : 'blocks';
     $doc = json_decode((string) ($_POST['doc'] ?? ''), true) ?: email_doc_default();
     $html = $mode === 'html' ? (string) ($_POST['html'] ?? '') : email_blocks_render($doc);
+    /* Upload a designed email with its pictures: the pictures of a folder, a few at a time ('assets'),
+       then its HTML with the map of where each went ('import'); or a .zip in one go ('import_zip'). */
+    if (in_array($_POST['ajax'], ['assets', 'import', 'import_zip'], true) && !can_write()) json_out(['ok' => false, 'error' => 'You can only view templates.']);
+    if ($_POST['ajax'] === 'assets') {
+        $map = []; $skipped = [];
+        $f = $_FILES['files'] ?? null; $paths = (array) ($_POST['paths'] ?? []);
+        foreach ((array) ($f['tmp_name'] ?? []) as $i => $tmp) {
+            $name = (string) ($f['name'][$i] ?? '');
+            if ((int) ($f['error'][$i] ?? 1) !== UPLOAD_ERR_OK) { $skipped[] = $name . ': not received (too large?)'; continue; }
+            $u = email_asset_store($cid, (string) $tmp, $name);
+            if ($u[0] === '!') { $skipped[] = substr($u, 1); continue; }
+            $map[email_asset_key((string) ($paths[$i] ?? $name))] = $u;
+        }
+        json_out(['ok' => true, 'map' => $map, 'skipped' => $skipped]);
+    }
+    if ($_POST['ajax'] === 'import') {
+        $map = json_decode((string) ($_POST['map'] ?? ''), true) ?: [];
+        $map = array_filter($map, fn($u) => is_string($u) && str_starts_with($u, email_asset_public($cid . '/email/')));   // only our own stored pictures
+        $src = email_import_utf8((string) ($_POST['source'] ?? ''));
+        if (strlen($src) > 2 * 1024 * 1024) json_out(['ok' => false, 'error' => 'The HTML file is larger than 2 MB.']);
+        $dir = mb_strtolower(trim(dirname(str_replace('\\', '/', (string) ($_POST['html_path'] ?? 'x.html'))), './'));
+        json_out(['ok' => true] + email_import_rewrite($src, $dir, $map));
+    }
+    if ($_POST['ajax'] === 'import_zip') {
+        if (empty($_FILES['zip']['tmp_name']) || (int) ($_FILES['zip']['error'] ?? 1) !== UPLOAD_ERR_OK) json_out(['ok' => false, 'error' => 'The .zip did not arrive (larger than 32 MB?).']);
+        json_out(email_import_zip($cid, (string) $_FILES['zip']['tmp_name']));
+    }
     if ($_POST['ajax'] === 'preview') {
         $sample = ['name' => (string) ($ME['name'] ?? 'Sara Ahmed') ?: 'Sara Ahmed', 'email' => (string) ($ME['email'] ?? ''), 'phone_e164' => '201001234567'];
         json_out(['ok' => true, 'html' => email_personalise($html, $sample, '', email_cfg($CLIENT), (string) ($_POST['preheader'] ?? ''))]);
@@ -121,7 +149,14 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
       </div>
       <div id="ee-html-pane" hidden>
         <div class="card">
-          <h3 style="margin-top:0">Paste your email's HTML</h3>
+          <h3 style="margin-top:0">Paste your email's HTML — or upload it with its pictures</h3>
+          <div class="ee-imp">
+            <label class="btn btn-primary btn-sm">⬆ Upload a folder<input type="file" id="ee-imp-dir" webkitdirectory directory multiple hidden></label>
+            <label class="btn btn-ghost btn-sm">Upload a .zip<input type="file" id="ee-imp-zip" accept=".zip,application/zip" hidden></label>
+            <label class="btn btn-ghost btn-sm">Upload files<input type="file" id="ee-imp-files" accept=".html,.htm,image/png,image/jpeg,image/gif,image/webp" multiple hidden></label>
+            <span class="text-muted" style="font-size:12px">The HTML file and its images folder: the pictures are hosted for you and the links fixed.</span>
+          </div>
+          <div id="ee-imp-st" class="ee-imp-st" hidden></div>
           <textarea name="html" id="ee-html" rows="22" class="ltr mono" spellcheck="false" placeholder="<!DOCTYPE html>…"><?= e((string) ($_POST['html'] ?? $tpl['html'] ?? '')) ?></textarea>
           <p class="text-muted" style="font-size:12px">Use full links (https://…) for pictures. <code>{{first_name}}</code> and the other fields work here too; put <code>{{unsubscribe_url}}</code> where your design has its unsubscribe link, or Revenect adds one at the bottom.</p>
         </div>
@@ -291,6 +326,45 @@ document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click'
   if (b.dataset.view === 'html' && VIEW !== 'html' && !$('ee-html').value.trim() && !confirm('Paste your own HTML instead of the block design? Your blocks are kept if you switch back.')) return;
   setView(b.dataset.view);
 }));
+
+/* Upload a designed email: a folder (HTML + images), a .zip, or chosen files. */
+async function impPost(fd){ fd.append('csrf_token', CSRF); const r = await fetch('', {method:'POST', body:fd}); return r.json().catch(() => ({ok:false, error:'The server did not answer.'})); }
+function impSay(cls, html){ const b = $('ee-imp-st'); b.hidden = false; b.className = 'ee-imp-st ' + cls; b.innerHTML = html; }
+function impDone(d, skipped){
+  if (!d.ok) { impSay('bad', esc(d.error || 'Could not read it.')); return; }
+  $('ee-html').value = d.html; $('ee-html').dispatchEvent(new Event('input', {bubbles:true})); changed(true);
+  const miss = d.missing || [], sk = (skipped || []).concat(d.skipped || []);
+  impSay(miss.length || sk.length ? 'warn' : 'good', '✓ Imported — ' + d.replaced + ' picture link' + (d.replaced === 1 ? '' : 's') + ' now point to hosted copies.'
+    + (miss.length ? '<br>Not found in what you uploaded: ' + miss.map(esc).join(', ') + ' — upload them too, or replace those links with full https:// addresses.' : '')
+    + (sk.length ? '<br>Left out: ' + sk.map(esc).join('; ') : ''));
+}
+async function impFiles(list){
+  const files = [...list].filter(f => !f.name.startsWith('.'));
+  const htmls = files.filter(f => /\.html?$/i.test(f.name)).sort((a, b) => (a.webkitRelativePath || a.name).split('/').length - (b.webkitRelativePath || b.name).split('/').length);
+  if (!htmls.length) { impSay('bad', 'No .html file among them — choose the folder that has the newsletter.html in it, or the .html file with its pictures.'); return; }
+  const pics = files.filter(f => /\.(png|jpe?g|gif|webp)$/i.test(f.name));
+  const rel = f => f.webkitRelativePath ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name;   // without the chosen folder's own name
+  const map = {}, skipped = [];
+  for (let i = 0; i < pics.length; i += 15) {          // the server takes ~20 files per upload: send them in batches
+    impSay('', 'Uploading pictures ' + Math.min(i + 15, pics.length) + ' / ' + pics.length + '…');
+    const fd = new FormData(); fd.append('ajax', 'assets');
+    pics.slice(i, i + 15).forEach(f => { fd.append('files[]', f, f.name); fd.append('paths[]', rel(f)); });
+    const d = await impPost(fd);
+    if (!d.ok) { impSay('bad', esc(d.error || 'Upload failed.')); return; }
+    Object.assign(map, d.map); skipped.push(...(d.skipped || []));
+  }
+  impSay('', 'Fixing the links…');
+  const fd = new FormData(); fd.append('ajax', 'import'); fd.append('source', await htmls[0].text()); fd.append('html_path', rel(htmls[0])); fd.append('map', JSON.stringify(map));
+  impDone(await impPost(fd), skipped);
+}
+$('ee-imp-dir').addEventListener('change', e => { if (e.target.files.length) impFiles(e.target.files); e.target.value = ''; });
+$('ee-imp-files').addEventListener('change', e => { if (e.target.files.length) impFiles(e.target.files); e.target.value = ''; });
+$('ee-imp-zip').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  impSay('', 'Uploading ' + esc(f.name) + '…');
+  const fd = new FormData(); fd.append('ajax', 'import_zip'); fd.append('zip', f, f.name);
+  impDone(await impPost(fd));
+});
 
 /* Preview: the server renders it, a moment after the last change */
 let pt = null, pseq = 0;
