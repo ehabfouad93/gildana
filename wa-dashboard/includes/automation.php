@@ -1977,10 +1977,44 @@ function automation_campaign_followups(int $cap = 500): int
             // followed up into the same flow by a later campaign. Unique, so a re-run enrols
             // nobody twice.
             $key = 'camp:' . (int) $camp['id'] . ':' . (int) $contact['id'];
-            if (automation_enqueue_lead($client, $flow, $contact, $key)) $total++;
+            if (automation_campaign_enrol($client, $flow, $contact, $key, (string) ($camp['line'] ?? ''))) $total++;
         }
     }
     return $total;
+}
+
+/**
+ * Enrol one campaign recipient into the campaign's automation, on the campaign's own number.
+ *
+ * An automation that opens with a template (a Lead Qualifier) is queued for the paced outreach
+ * sender, as before. Any other (a chatbot: a message, buttons, a question…) starts here and now —
+ * the outreach sender only knows templates, so such runs used to stop as "No outreach template
+ * configured" and nothing after the campaign ever went out.
+ */
+function automation_campaign_enrol(array $client, array $flow, array $contact, string $key, string $line = ''): bool
+{
+    if (!$flow['first_step_id']) return false;
+    $first = auto_step((int) $flow['first_step_id']);
+    $line = $line !== '' ? $line : (string) ($flow['line'] ?? '');
+    if ($first && $first['type'] === 'template') {
+        if (!automation_enqueue_lead($client, $flow, $contact, $key)) return false;
+        if ($line !== '' && wa_lines_ready()) db_run("UPDATE flow_runs SET line=? WHERE enrol_key=? AND line IS NULL", [$line, $key]);
+        return true;
+    }
+    $lc = auto_line_client($client, $line !== '' ? $line : null);
+    $ctx = ['fields' => [], 'transcript' => []];
+    $ok = db_run("INSERT IGNORE INTO flow_runs (flow_id,client_id,contact_id,current_step_id,status,score,context,enrol_key,created_at)
+                  VALUES (?,?,?,?, 'active', 0, ?, ?, NOW())",
+                 [(int) $flow['id'], (int) $client['id'], (int) $contact['id'], $flow['first_step_id'], json_encode($ctx), $key]);
+    if ($ok === 0) return false;                                   // already enrolled
+    $runId = (int) db_val("SELECT id FROM flow_runs WHERE enrol_key=?", [$key]);
+    if (db_has_column('flow_runs', 'trigger_kind')) db_run("UPDATE flow_runs SET trigger_kind='campaign' WHERE id=?", [$runId]);
+    if (wa_lines_ready()) db_run("UPDATE flow_runs SET line=? WHERE id=?", [wa_line_of($lc), $runId]);
+    // A conversation still waiting from before (another automation's question) gives way.
+    db_run("UPDATE flow_runs SET status='stopped', updated_at=NOW() WHERE contact_id=? AND id<>? AND status IN ('active','waiting_input','waiting_timer')", [(int) $contact['id'], $runId]);
+    db_run("UPDATE flows SET runs_count=runs_count+1 WHERE id=?", [(int) $flow['id']]);
+    automation_run_steps($lc, $contact, db_row("SELECT * FROM flow_runs WHERE id=?", [$runId]), $ctx);
+    return true;
 }
 
 /** A campaign's "automation for each button": [button text => automation id], or [] when it has one automation. */

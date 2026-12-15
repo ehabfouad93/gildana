@@ -384,7 +384,7 @@ function viz_funnel(array $steps, array $o = []): string
         $n = (float) $n;
         $pct = round(100 * $n / $first, 1);
         $cont = $prev !== null && $prev > 0 ? round(100 * $n / $prev) : null;
-        $out .= '<li style="--w:' . max(0.6, $pct) . '%;--step:' . min($i, 4) . '" data-tip="' . e($label . ': ' . viz_fmt($n) . ' (' . $pct . '% of ' . $steps[0][0] . ')') . '">'
+        $out .= '<li style="--w:' . min(100, max(0.6, $pct)) . '%;--step:' . min($i, 4) . '" data-tip="' . e($label . ': ' . viz_fmt($n) . ' (' . $pct . '% of ' . $steps[0][0] . ')') . '">'
               . ($cont !== null ? '<span class="viz-f-cont">' . $cont . '% carried on</span>' : '')
               . '<span class="viz-f-l">' . e((string) $label) . '</span>'
               . '<span class="viz-f-track"><span class="viz-f-bar"></span></span>'

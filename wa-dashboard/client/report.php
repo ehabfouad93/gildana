@@ -33,11 +33,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
               $r['n'] ? 'success' : 'error');
         redirect('report.php?id=' . $id . ($a === 'resend_failed' ? '' : '&status=failed'));
     }
+    // Follow-ups stopped by the old "No outreach template configured" fault: start them again, now.
+    if ($a === 'restart_stuck' && !empty($camp['follow_flow_id'])) {
+        require_once __DIR__ . '/../includes/automation.php';
+        $n = 0; $late = 0;
+        foreach (db_all("SELECT * FROM flow_runs WHERE client_id=? AND enrol_key LIKE ? AND status='blocked' AND context LIKE ?", [$cid, 'camp:' . $id . ':%', '%No outreach template configured%']) as $r) {
+            $flow = db_row("SELECT * FROM flows WHERE id=? AND client_id=? AND status NOT IN ('archived','paused')", [(int) $r['flow_id'], $cid]);
+            $contact = db_row("SELECT * FROM contacts WHERE id=? AND client_id=?", [(int) $r['contact_id'], $cid]);
+            if (!$flow || !$contact || ($contact['opt_in_status'] ?? 'in') === 'out') continue;
+            db_run("DELETE FROM flow_runs WHERE id=?", [(int) $r['id']]);
+            if (!automation_campaign_enrol($CLIENT, $flow, $contact, (string) $r['enrol_key'], (string) ($camp['line'] ?? ''))) continue;
+            $st = (string) db_val("SELECT status FROM flow_runs WHERE enrol_key=?", [(string) $r['enrol_key']]);
+            if ($st === 'blocked') $late++; else $n++;
+        }
+        flash(($n ? 'Started the automation again for ' . number_format($n) . ' ' . ($n === 1 ? 'person' : 'people') . ' — see their conversations in the Inbox.' : 'Nobody could be started.')
+              . ($late ? ' ' . number_format($late) . ' could not be reached: more than 24 hours since they last wrote, and WhatsApp then allows only a template — start the automation with a template step to reach them.' : ''),
+              $n ? 'success' : 'error');
+        redirect('report.php?id=' . $id . '#camp-follow');
+    }
     if ($a === 'delete') {
         $r = campaign_delete($cid, $id);
         if ($r['ok']) { flash('Campaign "' . $camp['name'] . '" deleted.'); redirect('campaigns.php'); }
         flash($r['error'], 'error'); redirect('report.php?id=' . $id);
     }
+}
+
+/* ── Excel: every person, with their answer at every stage of the follow-up automation ── */
+if (($_GET['export'] ?? '') === 'stages' && !empty($camp['follow_flow_id'])) {
+    require_once __DIR__ . '/../includes/campaign_stages.php';
+    require_once __DIR__ . '/../includes/sheets_io.php';
+    $rows = campaign_stages_rows($camp, $cfSql, $cfP);
+    xlsx_download('campaign-' . $id . '-stages-' . date('Y-m-d') . '.xlsx', $rows, array_merge([22, 16, 14, 26, 22, 22], array_fill(0, max(0, count($rows[0]) - 6), 30)));
 }
 
 /* ── CSV export of per-message results ── */
@@ -225,20 +251,52 @@ if (!empty($camp['follow_flow_id'])):
     $trigWords = ['replied' => 'when they reply', 'button' => 'when they tap', 'read' => 'when they read it', 'delivered' => 'when it is delivered',
                   'sent' => 'a set time after sending', 'no_reply' => 'when they have not replied'][(string) $camp['follow_trigger']] ?? (string) $camp['follow_trigger'];
 ?>
+<?php require_once __DIR__ . '/../includes/campaign_stages.php'; $stagesData = campaign_stages($camp); $stagesByFlow = [];
+      foreach ($stagesData as $sd) $stagesByFlow[(int) $sd['flow']['id']] = $sd; ?>
+<style>.cs-tbl td:first-child{min-width:220px}.cs-n{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--brand-soft,#ede9fe);color:var(--brand,#6d28d9);font-size:11px;font-weight:700;margin-inline-end:6px}</style>
 <div class="card" style="margin-bottom:16px" id="camp-follow">
-  <h2>Follow-up automation</h2>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <h2 style="margin:0">Follow-up automation</h2>
+    <a class="btn btn-primary btn-sm" href="report.php?id=<?= $id ?>&amp;export=stages<?= e(contact_filter_qs($CF)) ?>" title="One row per person: the campaign, then their answer at every stage">⬇ Every stage &amp; reply (Excel)</a>
+  </div>
   <?php foreach ($rulesF as $btn => $fidF): $fl = db_row("SELECT id, name, status, first_step_id FROM flows WHERE id=? AND client_id=?", [$fidF, $cid]);
-        $started = (int) db_val("SELECT COUNT(*) FROM flow_runs WHERE flow_id=? AND enrol_key LIKE ?", [$fidF, 'camp:' . $id . ':%']);
+        $sd = $stagesByFlow[(int) $fidF] ?? null;
+        $started = $sd ? $sd['started'] : 0;
         $problem = !$fl ? 'This automation was deleted.' : ($fl['status'] === 'archived' ? 'This automation is archived.' : ($fl['status'] === 'paused' ? 'This automation is paused — switch it on to start it.'
                  : (!$fl['first_step_id'] ? 'Nothing is connected to its start, so it cannot send anything. Open it and connect the first step.' : ''))); ?>
-    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px">
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 0 6px;border-bottom:1px solid var(--line);font-size:13px">
       <span><?= $btn !== '' ? 'Tapped <span class="pill blue">' . e((string) $btn) . '</span> →' : 'Starts ' . e($trigWords) . (((int) $camp['follow_delay_minutes']) ? ' (after ' . (int) $camp['follow_delay_minutes'] . ' min)' : '') . ' →' ?></span>
       <strong><?= $fl ? '<a href="automation_edit.php?id=' . (int) $fl['id'] . '">' . e((string) $fl['name']) . '</a>' : '—' ?></strong>
-      <span class="text-muted"><?= number_format($started) ?> started</span>
+      <span class="text-muted"><?= number_format($started) ?> started<?= $sd ? ' · ' . number_format($sd['completed']) . ' finished · ' . number_format($sd['waiting']) . ' still going' . ($sd['blocked'] ? ' · <span style="color:var(--danger,#b91c1c)" title="Stopped: usually more than 24 hours since they last wrote, when WhatsApp allows only a template">' . number_format($sd['blocked']) . ' blocked</span>' : '') : '' ?></span>
       <?php if ($problem !== ''): ?><span class="pill red"><?= e($problem) ?></span><?php endif; ?>
     </div>
+    <?php if ($sd && $sd['stages']): ?>
+    <div class="table-wrap cs-wrap" style="overflow-x:auto">
+      <table class="data cs-tbl">
+        <thead><tr><th>Stage</th><th class="num">Reached</th><th class="num">Answered</th><th class="num">Waiting here</th><th>Their choices</th></tr></thead>
+        <tbody>
+        <?php foreach ($sd['stages'] as $i => $s): $pct = $s['reached'] ? round($s['answered'] / $s['reached'] * 100) : 0; ?>
+          <tr>
+            <td><span class="cs-n"><?= $i + 1 ?></span> <?= e($s['label']) ?></td>
+            <td class="num"><?= number_format($s['reached']) ?><?= $s['failed'] ? ' <span class="text-muted" title="Not delivered">(' . number_format($s['failed']) . ' failed)</span>' : '' ?></td>
+            <td class="num"><?= $s['asks'] ? number_format($s['answered']) . ($s['reached'] ? ' <span class="text-muted">' . $pct . '%</span>' : '') : '<span class="text-muted">—</span>' ?></td>
+            <td class="num"><?= $s['asks'] ? number_format($s['waiting']) : '<span class="text-muted">—</span>' ?></td>
+            <td><?php foreach ($s['choices'] as $ch => $n): ?><span class="pill gray" style="margin:1px 4px 1px 0"><?= e((string) $ch) ?> · <?= number_format($n) ?></span><?php endforeach; ?></td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+    <?php endif; ?>
   <?php endforeach; ?>
-  <p class="viz-note">A person who wrote from the Inbox to them after this campaign went out is left to that conversation, and is not started.</p>
+  <?php $stuck = (int) db_val("SELECT COUNT(*) FROM flow_runs WHERE client_id=? AND enrol_key LIKE ? AND status='blocked' AND context LIKE ?", [$cid, 'camp:' . $id . ':%', '%No outreach template configured%']);
+        if ($stuck && can_write()): ?>
+    <div class="alert warn" style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span><strong><?= number_format($stuck) ?></strong> <?= $stuck === 1 ? 'person' : 'people' ?> never got the automation: it stopped with "No outreach template configured" (a fault now fixed). Outside WhatsApp's 24-hour window only a template can reach them.</span>
+      <form method="post" style="margin:0"><?= csrf_field() ?><input type="hidden" name="action" value="restart_stuck"><button class="btn btn-primary btn-sm">Start them now</button></form>
+    </div>
+  <?php endif; ?>
+  <p class="viz-note">Reached: the stage's message went to them. Answered: they replied or tapped there. A person who wrote from the Inbox to them after this campaign went out is left to that conversation, and is not started.</p>
 </div>
 <?php endif; ?>
 
