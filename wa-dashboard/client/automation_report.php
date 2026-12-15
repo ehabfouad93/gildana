@@ -45,22 +45,45 @@ if (($_GET['export'] ?? '') === 'runs') {
     $keys = [];
     foreach ($rows as $r) foreach (array_keys($captured($r)) as $k) $keys[$k] = true;
     $keys = array_keys($keys);
-    // Every answer of a run, step by step.
-    $ans = [];
+    // The steps that send or ask, in the order a person meets them — the numbers used below.
+    require_once __DIR__ . '/../includes/campaign_stages.php';
+    $flowSteps = cs_steps($flow);
+    $stepNo = []; foreach ($flowSteps as $k => $st) $stepNo[(int) $st['id']] = $k + 1;
+    // Every answer of a run: all together, one per column (Reply 1, 2…), and per step.
+    $ans = []; $byStep = []; $plain = [];
     if (replies_ready()) foreach (db_all("SELECT run_id, step_id, kind, body FROM reply_events WHERE flow_id=? ORDER BY id", [$fid]) as $a) {
-        $ans[(int) $a['run_id']][] = (isset($steps[(int) $a['step_id']]) ? $steps[(int) $a['step_id']]['n'] . '. ' : '') . ($a['kind'] === 'button' ? '[button] ' : '') . $a['body'];
+        $rid = (int) $a['run_id']; $txt = ($a['kind'] === 'button' ? '[button] ' : '') . $a['body'];
+        $ans[$rid][] = (isset($stepNo[(int) $a['step_id']]) ? 'Step ' . $stepNo[(int) $a['step_id']] . ': ' : '') . $txt;
+        $plain[$rid][] = $txt;
+        $byStep[$rid][(int) $a['step_id']][] = (string) $a['body'];
     }
-    header('Content-Type: text/csv; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="automation-' . $fid . '-runs' . ($CF['tag'] !== '' ? '-tag-' . preg_replace('/[^A-Za-z0-9_-]+/', '_', $CF['tag']) : '') . ($CF['list'] ? '-list-' . $CF['list'] : '') . '.csv"');
-    echo "\xEF\xBB\xBF"; echo implode(',', array_map('csv_cell', array_merge(['phone', 'name', 'tags', 'status', 'where', 'score', 'grade', 'created', 'answers'], $keys))) . "\n";
+    $maxR = 0; foreach ($plain as $l) $maxR = max($maxR, count($l));
+    // What each step sent each run (the last attempt), to tell "no answer yet" from "never got there".
+    $sent = [];
+    foreach (db_all("SELECT run_id, step_id, status FROM flow_messages WHERE flow_id=? ORDER BY id", [$fid]) as $m) $sent[(int) $m['run_id']][(int) $m['step_id']] = (string) $m['status'];
+    $head = ['Phone', 'Name', 'Tags', 'Status', 'Where', 'Score', 'Grade', 'Started', 'All answers'];
+    for ($k = 1; $k <= $maxR; $k++) $head[] = 'Reply ' . $k;
+    foreach ($flowSteps as $k => $st) $head[] = 'Step ' . ($k + 1) . ' reply · ' . cs_label($st);
+    foreach ($keys as $k) $head[] = $k;
+    $out = [$head];
     foreach ($rows as $r) {
-        $cap = $captured($r);
-        echo implode(',', array_map('csv_cell', array_merge(
-            [(string) $r['phone_e164'], (string) $r['name'], (string) $r['ctags'], (string) $r['status'], $whereNow($r), (string) (int) $r['score'], (string) ($r['grade'] ?? ''), (string) $r['created_at'],
-             implode(' | ', $ans[(int) $r['id']] ?? [])],
-            array_map(fn($k) => (string) ($cap[$k] ?? ''), $keys)))) . "\n";
+        $rid = (int) $r['id']; $cap = $captured($r);
+        $line = [(string) $r['phone_e164'], (string) $r['name'], (string) $r['ctags'], (string) $r['status'], $whereNow($r), (string) (int) $r['score'], (string) ($r['grade'] ?? ''), (string) $r['created_at'],
+                 implode(' | ', $ans[$rid] ?? [])];
+        for ($k = 0; $k < $maxR; $k++) $line[] = $plain[$rid][$k] ?? '';
+        foreach ($flowSteps as $st) {
+            $sid = (int) $st['id'];
+            if (!empty($byStep[$rid][$sid])) { $line[] = implode(' | ', $byStep[$rid][$sid]); continue; }
+            $stt = $sent[$rid][$sid] ?? null;
+            $line[] = $stt === null ? '' : ($stt === 'failed' ? '(not delivered)' : (in_array($st['type'], CS_ASKS, true) ? '(sent — no answer yet)' : '(sent)'));
+        }
+        foreach ($keys as $k) $line[] = (string) ($cap[$k] ?? '');
+        $out[] = $line;
     }
-    exit;
+    // Excel, every cell as text: phone numbers stay whole and dates show in full.
+    require_once __DIR__ . '/../includes/sheets_io.php';
+    xlsx_download('automation-' . $fid . '-runs' . ($CF['tag'] !== '' ? '-tag-' . preg_replace('/[^A-Za-z0-9_-]+/', '_', $CF['tag']) : '') . ($CF['list'] ? '-list-' . $CF['list'] : '') . '-' . date('Y-m-d') . '.xlsx',
+                  $out, array_merge([16, 22, 14, 12, 30, 8, 8, 18, 34], array_fill(0, max(0, count($head) - 9), 26)));
 }
 
 $counts = db_row("SELECT COUNT(*) total, SUM(status='completed') completed, SUM(status IN ('waiting_input','waiting_timer','active')) active, SUM(status='blocked') blocked FROM flow_runs WHERE flow_id=?", [$fid]) ?: [];
@@ -106,7 +129,7 @@ $pc = db_row("SELECT COUNT(*) total, SUM(status='completed') completed, SUM(stat
                 FROM flow_runs WHERE flow_id=? AND created_at BETWEEN ? AND ?", [$fid, $P['start'], $P['end']]) ?: [];
 $grades = db_all("SELECT COALESCE(NULLIF(grade,''),'—') g, COUNT(*) n FROM flow_runs WHERE flow_id=? AND created_at BETWEEN ? AND ? GROUP BY g", [$fid, $P['start'], $P['end']]);
 
-$actions = '<a class="btn btn-ghost btn-sm" href="automation_edit.php?id=' . $fid . '">Edit</a><a class="btn btn-ghost btn-sm" href="automation_report.php?id=' . $fid . '&export=runs' . e(contact_filter_qs($CF)) . '">Export CSV' . ($CF['tag'] !== '' || $CF['list'] ? ' (filtered)' : '') . '</a>';
+$actions = '<a class="btn btn-ghost btn-sm" href="automation_edit.php?id=' . $fid . '">Edit</a><a class="btn btn-ghost btn-sm" href="automation_report.php?id=' . $fid . '&export=runs' . e(contact_filter_qs($CF)) . '">Export Excel' . ($CF['tag'] !== '' || $CF['list'] ? ' (filtered)' : '') . '</a>';
 client_header('Report · ' . $flow['name'], 'automations', $CLIENT);
 page_head('Report — ' . $flow['name'], $actions);
 ?>
