@@ -448,6 +448,34 @@ function inbox_template_view(array $components, string $sentBody): ?array
     return $rich ? $out : null;
 }
 
+/**
+ * The buttons (or list options) an automation message carried: ['kind' => 'buttons'|'list', 'items' => [titles], 'button' => list button].
+ * Found through flow_messages — the same run and WhatsApp message id, else that run's step sent closest in time.
+ */
+function inbox_automation_buttons(array $m): ?array
+{
+    $run = (int) ($m['source_ref_id'] ?? 0);
+    if ($run <= 0) return null;
+    $wamid = (string) ($m['wa_message_id'] ?? '');
+    $stepId = $wamid !== '' ? (int) db_val("SELECT step_id FROM flow_messages WHERE run_id=? AND wa_message_id=? LIMIT 1", [$run, $wamid]) : 0;
+    if (!$stepId) {
+        $stepId = (int) db_val("SELECT fm.step_id FROM flow_messages fm JOIN flow_steps s ON s.id=fm.step_id AND s.type IN ('buttons','list_msg')
+                                 WHERE fm.run_id=? ORDER BY ABS(TIMESTAMPDIFF(SECOND, fm.created_at, ?)) LIMIT 1", [$run, (string) $m['created_at']]);
+    }
+    $step = $stepId ? db_row("SELECT type, config FROM flow_steps WHERE id=?", [$stepId]) : null;
+    if (!$step) return null;
+    $cfg = json_decode((string) $step['config'], true) ?: [];
+    if ($step['type'] === 'buttons') {
+        $items = array_values(array_filter(array_map(fn($b) => trim((string) ($b['title'] ?? '')), array_slice((array) ($cfg['buttons'] ?? []), 0, 3))));
+        return $items ? ['kind' => 'buttons', 'items' => $items] : null;
+    }
+    if ($step['type'] === 'list_msg') {
+        $items = array_values(array_filter(array_map(fn($o) => trim((string) ($o['title'] ?? '')), (array) ($cfg['options'] ?? []))));
+        return $items ? ['kind' => 'list', 'items' => $items, 'button' => (string) ($cfg['button'] ?? 'Choose')] : null;
+    }
+    return null;
+}
+
 /** Messages in a thread after $afterId (ascending). */
 function inbox_thread(int $clientId, int $contactId, int $afterId = 0, int $limit = 400, ?string $line = null): array
 {
@@ -514,6 +542,10 @@ function inbox_thread(int $clientId, int $contactId, int $afterId = 0, int $limi
                            'gone' => !inbox_media_fetchable($r, $hasPhone ??= (bool) db_val("SELECT personal_instance IS NOT NULL AND personal_instance<>'' FROM clients WHERE id=?", [$clientId]))];
             if (preg_match('/^\[\w+\]$/', (string) $r['body'])) $r['body'] = '';        // "[audio]" says nothing the player does not
         }
+        /* An automation's buttons or list: the customer saw the buttons under the words, so the
+           thread shows them too — taken from the step that sent it (its run and WhatsApp id). */
+        if (($r['direction'] ?? '') === 'out' && ($r['source'] ?? '') === 'automation' && in_array($r['type'] ?? '', ['buttons', 'list'], true)
+            && ($btns = inbox_automation_buttons($r))) $r['btns'] = $btns;
         unset($r['wa_message_id'], $r['media_ref'], $r['media_path'], $r['via']);
     }
     unset($r);

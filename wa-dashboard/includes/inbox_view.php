@@ -96,6 +96,12 @@ if (isset($CLIENT['id'])) { require_once __DIR__ . '/webchat.php'; if (webchat_r
   .ib-b .ib-resend-err{color:var(--tint-red-ink,#8a1f11);background:var(--tint-red,#fdecea)}
   /* When a template is the only thing that can work, it stops being the secondary option. */
   .ib-b .ib-tpl-alt.only{background:var(--brand,#6c4cf1);color:#fff;border-color:transparent;margin-inline-start:0}
+  .ib-btns{display:flex;flex-direction:column;gap:4px;margin-top:8px;border-top:1px solid rgba(var(--ink-rgb,13,19,33),.08);padding-top:6px}
+  .ib-btn{display:block;text-align:center;padding:6px 10px;border-radius:8px;background:var(--ib-btn-bg,rgba(255,255,255,.65));color:var(--ib-btn-ink,#0b7a5a);font-size:13px;font-weight:600;
+          overflow-wrap:anywhere;unicode-bidi:plaintext}
+  @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .ib-btns{--ib-btn-bg:rgba(255,255,255,.09);--ib-btn-ink:#86e0b5}}
+  :root[data-theme="dark"] .ib-btns{--ib-btn-bg:rgba(255,255,255,.09);--ib-btn-ink:#86e0b5}
+  .ib-list-items{font-size:12px;color:var(--muted,#667);text-align:center;unicode-bidi:plaintext}
   .ib-b .ib-tpl-alt{display:inline-block;margin:6px 0 0 6px;font-size:11.5px;font-weight:600;
     color:var(--brand,#6c4cf1);background:transparent;border:1px solid currentColor;border-radius:6px;
     padding:4px 9px;cursor:pointer}
@@ -455,7 +461,11 @@ async function pollThread(){
       errLine = `<span class="st failed" style="display:block">⚠ ${label}</span>${hint}${where}`;
     }
     // A template with a picture, buttons or cards is drawn as the customer got it.
-    const inner = (m.tpl && window.tplPreview) ? `<div class="ib-tpl">${tplPreview(m.tpl)}</div>` : mediaHtml(m)+(m.body?`<span class="ib-caption">${ibText(m.body)}</span>`:'');
+    let inner = (m.tpl && window.tplPreview) ? `<div class="ib-tpl">${tplPreview(m.tpl)}</div>` : mediaHtml(m)+(m.body?`<span class="ib-caption">${ibText(m.body)}</span>`:'');
+    // An automation's buttons / list, as the customer saw them.
+    if (m.btns && m.btns.items) inner += `<div class="ib-btns${m.btns.kind==='list'?' ib-list':''}">` + (m.btns.kind==='list'
+        ? `<span class="ib-btn ib-list-btn">☰ ${esc(m.btns.button||'Choose')}</span><span class="ib-list-items">${m.btns.items.map(t=>esc(t)).join(' · ')}</span>`
+        : m.btns.items.map(t=>`<span class="ib-btn">${esc(t)}</span>`).join('')) + `</div>`;
     if (m.tpl && window.tplPreview) div.classList.add('ib-has-tpl');
     div.innerHTML=inner+st+errLine;
     body.appendChild(div);
