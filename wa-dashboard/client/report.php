@@ -66,7 +66,7 @@ if (($_GET['export'] ?? '') === 'stages' && !empty($camp['follow_flow_id'])) {
     xlsx_download('campaign-' . $id . '-stages-' . date('Y-m-d') . '.xlsx', $rows, array_merge([22, 16, 14, 26, 22, 22], array_fill(0, max(0, count($rows[0]) - 6), 30)));
 }
 
-/* ── CSV export of per-message results ── */
+/* ── Excel export of per-message results ── */
 if (($_GET['export'] ?? '') === '1') {
     $exF = ['sent' => "status IN ('sent','delivered','read')", 'delivered' => "status IN ('delivered','read')", 'read' => "status='read'",
             'unread' => "status IN ('sent','delivered')", 'failed' => "status IN ('failed','dead','review')", 'queued' => "status IN ('queued','sending')"][(string) ($_GET['status'] ?? '')] ?? '1=1';
@@ -75,21 +75,59 @@ if (($_GET['export'] ?? '') === '1') {
     // What each person answered: every reply and tapped button, oldest first.
     $rcol = $rx ? ", (SELECT GROUP_CONCAT(CONCAT(IF(r.kind='button','[button] ',''), r.body) ORDER BY r.id SEPARATOR ' | ') FROM reply_events r WHERE r.campaign_message_id=campaign_messages.id) reply,
                     (SELECT MIN(r.created_at) FROM reply_events r WHERE r.campaign_message_id=campaign_messages.id) replied_at" : ", NULL reply, NULL replied_at";
-    $rows = db_all("SELECT COALESCE(phone_e164, (SELECT COALESCE(NULLIF(k.name,''), CONCAT('@', k.ig_username)) FROM contacts k WHERE k.id=contact_id)) phone_e164,
+    $rows = db_all("SELECT id cm_id, contact_id, COALESCE(phone_e164, (SELECT COALESCE(NULLIF(k.name,''), CONCAT('@', k.ig_username)) FROM contacts k WHERE k.id=contact_id)) phone_e164,
                            status,wa_message_id,error_title,sent_at,delivered_at,read_at{$rcol}, (SELECT k.name FROM contacts k WHERE k.id=contact_id) cname,
                            (SELECT k.tags FROM contacts k WHERE k.id=contact_id) ctags FROM campaign_messages WHERE campaign_id=? AND $exF{$cfSql} ORDER BY id", array_merge([$id], $cfP));
-    header('Content-Type: text/csv; charset=UTF-8');
-    $stF = preg_replace('/[^a-z]/', '', (string) ($_GET['status'] ?? ''));
-    header('Content-Disposition: attachment; filename="campaign-' . $id . ($stF !== '' ? '-' . $stF : '') . ($CF['tag'] !== '' ? '-tag-' . preg_replace('/[^A-Za-z0-9_-]+/', '_', $CF['tag']) : '') . ($CF['list'] ? '-list-' . $CF['list'] : '') . '-' . date('Y-m-d') . '.csv"');
-    echo "\xEF\xBB\xBF";
-    echo "phone,name,tags,status,wa_message_id,error,sent_at,delivered_at,read_at,replied_at,reply\n";
-    foreach ($rows as $r) {
-        echo implode(',', array_map('csv_cell', [
-            (string) $r['phone_e164'], (string) $r['cname'], (string) $r['ctags'], (string) $r['status'], (string) $r['wa_message_id'], (string) $r['error_title'],
-            (string) $r['sent_at'], (string) $r['delivered_at'], (string) $r['read_at'], (string) $r['replied_at'], (string) $r['reply'],
-        ])) . "\n";
+    /* Each reply in its own column (Reply 1, Reply 2…), and — when the campaign continues into an
+       automation — their answer at each of its steps (Step 1, Step 2…). */
+    $replies = []; $maxR = 0;
+    if ($rx && $rows) {
+        foreach (array_chunk(array_column($rows, 'cm_id'), 500) as $ch) {
+            foreach (db_all("SELECT campaign_message_id m, kind, body, created_at FROM reply_events WHERE campaign_message_id IN (" . implode(',', array_map('intval', $ch)) . ") ORDER BY id") as $e) {
+                $replies[(int) $e['m']][] = ($e['kind'] === 'button' ? '[button] ' : '') . $e['body'];
+            }
+        }
+        foreach ($replies as $list) $maxR = max($maxR, count($list));
     }
-    exit;
+    $stepCols = [];                                          // [header, flowId, stepId, asks]
+    if (!empty($camp['follow_flow_id'])) {
+        require_once __DIR__ . '/../includes/campaign_stages.php';
+        $multi = count(cs_rules($camp)) > 1;
+        foreach (cs_rules($camp) as $rule) foreach (cs_steps($rule['flow']) as $k => $st) {
+            $stepCols[] = [($multi ? $rule['flow']['name'] . ' · ' : '') . 'Step ' . ($k + 1) . ' reply · ' . cs_label($st), (int) $rule['flow']['id'], (int) $st['id'], in_array($st['type'], CS_ASKS, true)];
+        }
+    }
+    $head = ['Phone', 'Name', 'Tags', 'Status', 'WhatsApp message id', 'Error', 'Sent at', 'Delivered at', 'Read at', 'Replied at', 'All replies'];
+    for ($k = 1; $k <= $maxR; $k++) $head[] = 'Reply ' . $k;
+    if ($stepCols) { $head[] = 'Automation status'; foreach ($stepCols as $sc) $head[] = $sc[0]; }
+    $out = [$head];
+    $runWords = ['completed' => 'Finished', 'waiting_input' => 'Waiting for their answer', 'waiting_timer' => 'Waiting (timer)', 'active' => 'Running',
+                 'queued' => 'Queued', 'stopped' => 'Stopped', 'blocked' => 'Blocked', 'failed' => 'Failed'];
+    foreach ($rows as $r) {
+        $line = [(string) $r['phone_e164'], (string) $r['cname'], (string) $r['ctags'], (string) $r['status'], (string) $r['wa_message_id'], (string) $r['error_title'],
+                 (string) $r['sent_at'], (string) $r['delivered_at'], (string) $r['read_at'], (string) $r['replied_at'], (string) $r['reply']];
+        $mine = $replies[(int) $r['cm_id']] ?? [];
+        for ($k = 0; $k < $maxR; $k++) $line[] = $mine[$k] ?? '';
+        if ($stepCols) {
+            $run = $r['contact_id'] ? db_row("SELECT id, flow_id, status FROM flow_runs WHERE enrol_key=? ORDER BY id DESC LIMIT 1", ['camp:' . $id . ':' . (int) $r['contact_id']]) : null;
+            $line[] = $run ? ($runWords[$run['status']] ?? $run['status']) : '';
+            foreach ($stepCols as [, $fid, $sid, $asks]) {
+                if (!$run || (int) $run['flow_id'] !== $fid) { $line[] = ''; continue; }
+                $ans = $rx ? (string) db_val("SELECT GROUP_CONCAT(body ORDER BY id SEPARATOR ' | ') FROM reply_events WHERE run_id=? AND step_id=?", [(int) $run['id'], $sid]) : '';
+                if ($ans === '') {
+                    $st = db_val("SELECT status FROM flow_messages WHERE run_id=? AND step_id=? ORDER BY id DESC LIMIT 1", [(int) $run['id'], $sid]);
+                    $ans = $st === null || $st === false ? '' : ($st === 'failed' ? '(not delivered)' : ($asks ? '(sent — no answer yet)' : '(sent)'));
+                }
+                $line[] = $ans;
+            }
+        }
+        $out[] = $line;
+    }
+    // Excel, every cell as text: phone numbers stay whole (not 2.01E+11) and dates show in full.
+    require_once __DIR__ . '/../includes/sheets_io.php';
+    $stF = preg_replace('/[^a-z]/', '', (string) ($_GET['status'] ?? ''));
+    xlsx_download('campaign-' . $id . ($stF !== '' ? '-' . $stF : '') . ($CF['tag'] !== '' ? '-tag-' . preg_replace('/[^A-Za-z0-9_-]+/', '_', $CF['tag']) : '') . ($CF['list'] ? '-list-' . $CF['list'] : '') . '-' . date('Y-m-d') . '.xlsx',
+                  $out, array_merge([16, 22, 14, 11, 20, 24, 18, 18, 18, 18, 30], array_fill(0, max(0, count($head) - 11), 26)));
 }
 
 /* ── live counters (JSON for polling) ── */
@@ -142,7 +180,7 @@ $allTotal = $isFiltered ? (int) db_val("SELECT COUNT(*) FROM campaign_messages W
 $actions = ($isFiltered
         ? '<a class="btn btn-primary btn-sm" href="report.php?id=' . $id . '&export=1' . (isset($filterSql[$statusFilter]) ? '&status=' . urlencode($statusFilter) : '') . e(contact_filter_qs($CF)) . '" title="Only the messages the filter shows">Export filtered (' . number_format($msgTotal) . ')</a>'
         . '<a class="btn btn-ghost btn-sm" href="report.php?id=' . $id . '&export=1" title="Every message of this campaign, ignoring the filter">Export all (' . number_format($allTotal) . ')</a>'
-        : '<a class="btn btn-ghost btn-sm" href="report.php?id=' . $id . '&export=1">Export CSV (' . number_format($allTotal) . ')</a>')
+        : '<a class="btn btn-ghost btn-sm" href="report.php?id=' . $id . '&export=1">Export Excel (' . number_format($allTotal) . ')</a>')
     . '<a class="btn btn-ghost btn-sm" href="campaigns.php">← Campaigns</a>';
 /* Resend: every failed message that can still arrive. */
 $canResend = can_write() && ($camp['channel'] ?? 'whatsapp') !== 'sms';
