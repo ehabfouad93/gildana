@@ -248,10 +248,16 @@ function google_sheet_tabs(array $client, string $spreadsheetId): array
     return ['ok' => true, 'title' => (string) ($r['json']['properties']['title'] ?? ''), 'tabs' => $tabs, 'error' => ''];
 }
 
+/** "Tab name!A1" as the Sheets API wants it: quoted, so a name with spaces or Arabic ("ورقة 1") works. */
+function google_range(string $tab, string $cells): string
+{
+    return $tab !== '' ? "'" . str_replace("'", "''", $tab) . "'!" . $cells : $cells;
+}
+
 /** Rows from a tab, first row treated as the header. */
 function google_sheet_rows(array $client, string $spreadsheetId, string $tab, int $limit = 5000): array
 {
-    $range = $tab !== '' ? $tab . '!A1:Z' . max(2, $limit) : 'A1:Z' . max(2, $limit);
+    $range = google_range($tab, 'A1:Z' . max(2, $limit));
     $r = google_sheets_call($client, 'GET', '/' . rawurlencode($spreadsheetId) . '/values/' . rawurlencode($range));
     if ($r['error'] !== '') return ['ok' => false, 'header' => [], 'rows' => [], 'error' => $r['error']];
 
@@ -271,7 +277,7 @@ function google_sheet_append(array $client, string $spreadsheetId, string $tab, 
     $existing = google_sheet_rows($client, $spreadsheetId, $tab, 2);
     if ($existing['ok'] && !$existing['header'] && $header) array_unshift($rows, $header);
 
-    $range = ($tab !== '' ? $tab . '!' : '') . 'A1';
+    $range = google_range($tab, 'A1');
     $r = google_sheets_call($client, 'POST',
         '/' . rawurlencode($spreadsheetId) . '/values/' . rawurlencode($range)
         . ':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',

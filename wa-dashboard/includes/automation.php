@@ -663,41 +663,132 @@ function auto_sheet_export(array $client, array $run, array $step, array $contac
 {
     $sheetId = trim((string) ($cfg['sheet_id'] ?? ''));
     if ($sheetId === '') return;
+    $dest = auto_sheet_dest($cfg); $fid = (int) $run['flow_id'];
 
     require_once __DIR__ . '/google.php';
-    if (!google_connected($client)) { $ctx['sheet_error'] = 'Google account disconnected.'; return; }
+    if (!google_connected($client)) { $ctx['sheet_error'] = 'Google account disconnected.'; auto_sheet_status($fid, $dest, false, $ctx['sheet_error']); return; }
 
-    $fields = array_values(array_filter((array) ($cfg['fields'] ?? []), 'is_string'));
-    if (!$fields) $fields = ['date', 'phone', 'name', 'last_reply', 'score', 'grade'];
-
-    $last = '';
-    foreach (array_reverse((array) $ctx['transcript']) as $t) {
-        if (($t['role'] ?? '') === 'user') { $last = (string) ($t['text'] ?? ''); break; }
-    }
-    $available = [
-        'date'       => date('Y-m-d H:i'),
-        'phone'      => (string) $contact['phone_e164'],
-        'name'       => (string) ($contact['name'] ?? ''),
-        'last_reply' => $last,
-        'score'      => (string) (int) $run['score'],
-        'grade'      => (string) ($run['grade'] ?? ''),
-        'tags'       => (string) ($contact['tags'] ?? ''),
-    ];
-    // Anything captured by the AI is exportable too, under its own key.
-    foreach ((array) ($ctx['fields'] ?? []) as $k => $v) {
-        if (is_scalar($v)) $available[strtolower((string) $k)] = (string) $v;
-    }
-
-    $row = [];
-    foreach ($fields as $f) $row[] = $available[strtolower($f)] ?? '';
-
+    $fields = auto_sheet_fields($cfg);
+    $row = auto_sheet_row($run, $contact, $ctx, $fields);
     $r = google_sheet_append($client, $sheetId, (string) ($cfg['sheet_tab'] ?? ''), $fields, [$row]);
     if (empty($r['ok'])) {
         $ctx['sheet_error'] = (string) $r['error'];
         error_log('sheet_export flow ' . (int) $run['flow_id'] . ': ' . $r['error']);
     } else {
         unset($ctx['sheet_error']);
+        $ctx['sheet_written'][$dest] = date('Y-m-d H:i:s');   // so "Write past conversations" skips them
     }
+    auto_sheet_status($fid, $dest, !empty($r['ok']), (string) ($r['error'] ?? ''));
+}
+
+/** Where a sheet step writes (spreadsheet + tab): its marks survive a save, which re-creates the steps. */
+function auto_sheet_dest(array $cfg): string
+{
+    return substr(md5(trim((string) ($cfg['sheet_id'] ?? '')) . '|' . (string) ($cfg['sheet_tab'] ?? '')), 0, 12);
+}
+
+/** The columns a sheet step writes, in order. */
+function auto_sheet_fields(array $cfg): array
+{
+    $fields = array_values(array_filter((array) ($cfg['fields'] ?? []), 'is_string'));
+    return $fields ?: ['date', 'phone', 'name', 'last_reply', 'score', 'grade'];
+}
+
+/** One person's row: the fixed columns, every answer they gave, and anything saved under a name. */
+function auto_sheet_row(array $run, array $contact, array $ctx, array $fields, ?string $when = null): array
+{
+    $last = ''; $all = [];
+    foreach ((array) ($ctx['transcript'] ?? []) as $t) {
+        if (($t['role'] ?? '') === 'user' && trim((string) ($t['text'] ?? '')) !== '') { $last = (string) $t['text']; $all[] = $last; }
+    }
+    $available = [
+        'date'        => $when ?? date('Y-m-d H:i'),
+        'phone'       => (string) ($contact['phone_e164'] ?? ''),
+        'name'        => (string) ($contact['name'] ?? ''),
+        'last_reply'  => $last,
+        'all_answers' => implode(' | ', $all),
+        'score'       => (string) (int) ($run['score'] ?? 0),
+        'grade'       => (string) ($run['grade'] ?? ''),
+        'tags'        => (string) ($contact['tags'] ?? ''),
+    ];
+    // Anything captured (a question's "save answer as", the AI) is exportable too, under its own key.
+    foreach ((array) ($ctx['fields'] ?? []) as $k => $v) {
+        if (is_scalar($v)) $available[strtolower((string) $k)] = (string) $v;
+    }
+    $row = [];
+    foreach ($fields as $f) $row[] = $available[strtolower($f)] ?? '';
+    return $row;
+}
+
+/** The last write of a sheet step, for its panel: ['ok', 'at', 'error']. */
+function auto_sheet_status(int $flowId, string $dest, ?bool $ok = null, string $error = ''): array
+{
+    $k = 'sheet_status_' . $flowId . '_' . $dest;
+    if ($ok !== null) {
+        try { db_run("INSERT INTO app_settings (k,v,updated_at) VALUES (?,?,NOW()) ON DUPLICATE KEY UPDATE v=VALUES(v), updated_at=NOW()",
+                     [$k, json_encode(['ok' => $ok, 'at' => date('Y-m-d H:i'), 'error' => mb_substr($error, 0, 400)])]); } catch (Throwable $e) {}
+    }
+    $v = json_decode((string) db_val("SELECT v FROM app_settings WHERE k=?", [$k]), true);
+    return is_array($v) ? $v : [];
+}
+
+/** Google's refusal in words, with what to do. */
+function auto_sheet_explain(string $err): string
+{
+    $e = strtolower($err);
+    if (str_contains($e, 'not found') || str_contains($e, '404') || str_contains($e, 'permission') || str_contains($e, 'forbidden') || str_contains($e, '403'))
+        return 'Revenect is not allowed to open this spreadsheet. Press "Choose…" and pick it again (that gives Revenect access to it), then Save.';
+    if (str_contains($e, 'unable to parse range')) return 'The tab was renamed or removed — choose the tab again, then Save.';
+    if (str_contains($e, 'not connected') || str_contains($e, 'disconnected') || str_contains($e, 'invalid_grant'))
+        return 'The Google account is no longer connected — reconnect it in Settings → Google Sheets.';
+    return '';
+}
+
+/**
+ * "Write past conversations": everyone this automation talked to who is not in the sheet yet,
+ * oldest first, in batches — each marked once written, so pressing it twice adds nobody twice.
+ * Returns ['ok', 'written', 'left', 'error'].
+ */
+function auto_sheet_backfill(array $client, array $flow, array $step, int $max = 2000): array
+{
+    require_once __DIR__ . '/google.php';
+    $cfg = auto_cfg($step);
+    $sheetId = trim((string) ($cfg['sheet_id'] ?? ''));
+    if ($sheetId === '') return ['ok' => false, 'written' => 0, 'left' => 0, 'error' => 'Choose a spreadsheet in this step first, and Save.'];
+    if (!google_connected($client)) return ['ok' => false, 'written' => 0, 'left' => 0, 'error' => 'Connect Google first (Settings → Google Sheets).'];
+    $fields = auto_sheet_fields($cfg); $sid = auto_sheet_dest($cfg);
+    $runs = db_all("SELECT r.*, c.phone_e164, c.name, c.tags FROM flow_runs r JOIN contacts c ON c.id=r.contact_id
+                     WHERE r.flow_id=? AND r.client_id=? ORDER BY r.id", [(int) $flow['id'], (int) $client['id']]);
+    $todo = [];
+    foreach ($runs as $r) {
+        $ctx = json_decode((string) ($r['context'] ?? ''), true) ?: [];
+        if (!empty($ctx['sheet_written'][$sid])) continue;
+        $todo[] = [$r, $ctx];
+    }
+    $written = 0;
+    foreach (array_chunk(array_slice($todo, 0, $max), 500) as $batch) {
+        $rows = array_map(fn($x) => auto_sheet_row($x[0], $x[0], $x[1], $fields, date('Y-m-d H:i', strtotime((string) $x[0]['created_at']) ?: time())), $batch);
+        $res = google_sheet_append($client, $sheetId, (string) ($cfg['sheet_tab'] ?? ''), $fields, $rows);
+        auto_sheet_status((int) $flow['id'], $sid, !empty($res['ok']), (string) ($res['error'] ?? ''));
+        if (empty($res['ok'])) return ['ok' => false, 'written' => $written, 'left' => count($todo) - $written, 'error' => (string) $res['error']];
+        foreach ($batch as [$r, $ctx]) {
+            $ctx['sheet_written'][$sid] = date('Y-m-d H:i:s');
+            db_run("UPDATE flow_runs SET context=? WHERE id=?", [json_encode($ctx, JSON_UNESCAPED_UNICODE), (int) $r['id']]);
+        }
+        $written += count($batch);
+    }
+    return ['ok' => true, 'written' => $written, 'left' => count($todo) - $written, 'error' => ''];
+}
+
+/** How many of this automation's conversations are not in the step's sheet yet. */
+function auto_sheet_pending(array $flow, array $step): int
+{
+    $n = 0; $dest = auto_sheet_dest(auto_cfg($step));
+    foreach (db_all("SELECT context FROM flow_runs WHERE flow_id=?", [(int) $flow['id']]) as $r) {
+        $ctx = json_decode((string) ($r['context'] ?? ''), true) ?: [];
+        if (empty($ctx['sheet_written'][$dest])) $n++;
+    }
+    return $n;
 }
 
 function auto_add_tag(array $contact, string $tag): void

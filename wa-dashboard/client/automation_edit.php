@@ -34,6 +34,23 @@ if (($_GET['adp'] ?? '') !== '') {
     json_out(['ok' => false, 'error' => 'Unknown request.']);
 }
 
+/* ── AJAX: a "Write to Google Sheet" step — its last write, and writing past conversations ── */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), ['sheet_status', 'sheet_backfill'], true)) {
+    verify_csrf();
+    $st = db_row("SELECT * FROM flow_steps WHERE id=? AND flow_id=? AND type='sheet_export'", [(int) ($_POST['step'] ?? 0), $id]);
+    if (!$st) json_out(['ok' => false, 'error' => 'Save the automation first, then try again.']);
+    if ($_POST['action'] === 'sheet_backfill') {
+        if (!can_write()) json_out(['ok' => false, 'error' => 'You can only view automations.']);
+        @set_time_limit(300);
+        $r = auto_sheet_backfill($CLIENT, $flow, $st);
+        $r['hint'] = $r['ok'] ? '' : auto_sheet_explain($r['error']);
+        json_out($r + ['pending' => auto_sheet_pending($flow, $st)]);
+    }
+    $last = auto_sheet_status($id, auto_sheet_dest(auto_cfg($st)));
+    json_out(['ok' => true, 'last' => $last, 'hint' => !empty($last) && empty($last['ok']) ? auto_sheet_explain((string) ($last['error'] ?? '')) : '',
+              'pending' => auto_sheet_pending($flow, $st)]);
+}
+
 /* ── AJAX: what does this flow do, and what's wrong with it? ── */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), ['preview', 'check'], true)) {
     verify_csrf();
@@ -271,7 +288,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
                     $next = $R($out['next'] ?? null); break;
                 case 'sheet_export':
                     $cfg = ['sheet_id' => trim((string) ($c['sheet_id'] ?? '')), 'sheet_name' => (string) ($c['sheet_name'] ?? ''),
-                            'sheet_tab' => (string) ($c['sheet_tab'] ?? ''), 'fields' => array_values((array) ($c['fields'] ?? []))];
+                            'sheet_tab' => (string) ($c['sheet_tab'] ?? ''), 'fields' => array_values(array_unique(array_filter(array_map(fn($f) => is_string($f) ? mb_substr(trim($f), 0, 60) : '', (array) ($c['fields'] ?? [])))))];
                     $next = $R($out['next'] ?? null); break;
                 case 'buttons':
                     $btns = [];
@@ -1768,8 +1785,10 @@ function cfgForm(n){ const c=n.config;
           </div><div class="hint" id="sx-status"></div></label>
         <label><span class="lbl">Tab</span><select id="sx-tab" data-k="sheet_tab"><option value="${esc(c.sheet_tab||'')}">${esc(c.sheet_tab||'— choose a sheet first —')}</option></select></label>
         <div class="lbl mt10">Columns to write</div>`
-        + ['date','phone','name','last_reply','score','grade','tags'].map(k=>`<label style="display:flex;gap:6px;font-weight:normal;align-items:center"><input type="checkbox" class="sxf" value="${k}" ${f.includes(k)?'checked':''} style="width:auto">${k}</label>`).join('')
-        + `<div class="hint">Written in this order. The header row is created automatically if the tab is empty.</div>`; }
+        + ['date','phone','name','last_reply','all_answers','score','grade','tags'].concat(f.filter(k=>!['date','phone','name','last_reply','all_answers','score','grade','tags'].includes(k))).map(k=>`<label style="display:flex;gap:6px;font-weight:normal;align-items:center"><input type="checkbox" class="sxf" value="${esc(k)}" ${f.includes(k)?'checked':''} style="width:auto">${esc(k)}</label>`).join('')
+        + `<label style="margin-top:6px"><span class="lbl">Also write a saved answer</span><div style="display:flex;gap:6px"><input id="sx-extra" placeholder="e.g. budget — a question's “Save answer as”" style="flex:1"><button type="button" class="btn btn-ghost btn-sm" onclick="sxAddField()">Add</button></div></label>`
+        + `<div class="hint">Written in this order. The header row is created automatically if the tab is empty.</div>`
+        + `<div id="sx-live" class="sx-live" data-step="${esc(String(current&&current.id||''))}"><span class="muted">Checking the last write…</span></div>`; }
     case 'template': return `<label><span class="lbl">Template</span><select id="tpl-sel" onchange="onTplChange(this.value)">${'<option value="0">— choose —</option>'+TEMPLATES.map(t=>`<option value="${t.id}" ${t.id==c.template_id?'selected':''}>${esc(t.label)}</option>`).join('')}</select></label><div id="tpl-fields"></div>`;
     case 'question': return `<label><span class="lbl">Question</span><textarea data-k="body" rows="2">${esc(c.body)}</textarea></label><label><span class="lbl">Save answer as</span><input data-k="save_as" value="${esc(c.save_as)}" placeholder="e.g. budget"></label><div class="muted" style="font-size:11.5px;margin-top:4px">The answer is kept on the contact under this name, shows in this automation's report and export, and can be used later as {{budget}}.</div>`;
     case 'ai_score': return `<label><span class="lbl">Scoring criterion</span><textarea data-k="criterion" rows="3">${esc(c.criterion)}</textarea></label><label><span class="lbl">Max points</span><input type="number" data-k="max_points" value="${c.max_points}"></label>`;
@@ -2063,6 +2082,7 @@ function bindCfg(){
     renderKeepPanel(false);
   }));
   if((current.type==='sheet_export' || (current.type==='export' && current.config.to_sheet)) && current.config.sheet_id) loadSheetTabs(current.config.sheet_id, current.config.sheet_tab);
+  if(current.type==='sheet_export') sxLive();
   // AI conversation: line-based lists → arrays (labels only; keys are derived on save).
   const ag=document.getElementById('ac-goals'), ac=document.getElementById('ac-caps');
   if(ag) ag.addEventListener('input',()=>{ current.config.goals=ag.value.split('\n').map(s=>s.trim()).filter(Boolean); renderKeepPanel(false); });
@@ -2307,6 +2327,33 @@ window.addEventListener('message', ev=>{
   loadSheetTabs(d.id,'');
   renderKeepPanel(false);
 });
+/* The step's last write, and "Write past conversations" (everyone not in the sheet yet). */
+function sxAddField(){
+  const i=document.getElementById('sx-extra'); const k=(i&&i.value||'').trim().toLowerCase().replace(/\s+/g,'_'); if(!k||!current) return;
+  current.config.fields=current.config.fields||[]; if(!current.config.fields.includes(k)) current.config.fields.push(k);
+  renderKeepPanel(false);
+}
+async function sxLive(){
+  const box=document.getElementById('sx-live'); if(!box||!current||current.type!=='sheet_export') return;
+  const sid=/^s\d+$/.test(String(current.id))?String(current.id).slice(1):'';
+  if(!sid || !current.config.sheet_id){ box.innerHTML='<span class="muted">Choose a spreadsheet and Save — then you can also write past conversations into it.</span>'; return; }
+  const fd=new FormData(); fd.append('action','sheet_status'); fd.append('step',sid); fd.append('csrf_token',CSRF);
+  const d=await (await fetch(location.href,{method:'POST',body:fd})).json().catch(()=>({ok:false,error:'No answer.'}));
+  if(!d.ok){ box.innerHTML='<span class="muted">'+esc(d.error||'')+'</span>'; return; }
+  const L=(d.last && !Array.isArray(d.last)) ? d.last : {};      // nothing written yet comes back as []
+  box.innerHTML=(typeof L.at==='string'?(L.ok?`<div class="sx-ok">✓ Last row written ${esc(L.at)}</div>`:`<div class="sx-bad">✕ Last write failed ${esc(L.at)}: ${esc(L.error||'')}${d.hint?'<br><b>'+esc(d.hint)+'</b>':''}</div>`):'<div class="muted">Nothing written yet.</div>')
+    +`<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm" id="sx-back" ${d.pending?'':'disabled'}>⤓ Write past conversations (${d.pending})</button>`
+    +`<span class="muted" style="font-size:11.5px">Everyone this automation talked to who is not in the sheet yet — each once.</span></div>`;
+  const b=document.getElementById('sx-back');
+  if(b) b.onclick=async()=>{
+    if(!confirm('Write '+d.pending+' past conversation(s) into “'+(current.config.sheet_name||'the sheet')+'”?')) return;
+    b.disabled=true; b.textContent='Writing…';
+    const f2=new FormData(); f2.append('action','sheet_backfill'); f2.append('step',sid); f2.append('csrf_token',CSRF);
+    const r=await (await fetch(location.href,{method:'POST',body:f2})).json().catch(()=>({ok:false,error:'No answer.'}));
+    alert(r.ok?('✓ Wrote '+r.written+' row(s).'+(r.left?' '+r.left+' left — press again.':'')):('✕ '+(r.error||'Failed')+(r.hint?'\n\n'+r.hint:'')+(r.written?'\n\n'+r.written+' were written before it stopped.':'')));
+    sxLive();
+  };
+}
 async function loadSheetTabs(id, selected){
   const sel=document.getElementById('sx-tab'), st=document.getElementById('sx-status');
   if(!sel) return;
@@ -2447,6 +2494,9 @@ setTimeout(() => { window.dispatchEvent(new Event('resize')); zoomFit(); }, 50);
   </div>
 </div>
 <style>
+.sx-live{margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+.sx-live .sx-ok{color:var(--tint-green-ink,#166534)}
+.sx-live .sx-bad{color:var(--danger,#b91c1c)}
   .adp-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 8px}
   .adp-chosen{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
   .adp-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 6px 4px 10px;font-size:12.5px;background:var(--white)}
