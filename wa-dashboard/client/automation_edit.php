@@ -138,13 +138,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
     $pdo = db();
     $pdo->beginTransaction();
     try {
+        /* A step that already existed keeps its id. Everything that points at it — a conversation
+           waiting on it, the answers given there, its sends and figures — stays attached; with new
+           ids every save cut off conversations mid-flow ("a step that was removed") and emptied the
+           reports' per-step columns. Only a step added now gets a new id. */
+        $oldIds = array_map('intval', array_column(db_all("SELECT id FROM flow_steps WHERE flow_id=?", [$id]), 'id'));
         db_run("DELETE FROM flow_steps WHERE flow_id=?", [$id]);
 
         // Pass 1: insert nodes → tempid map.
-        $map = [];
+        $map = []; $reused = [];
         foreach ($nodes as $i => $nd) {
             $tid = (string) ($nd['id'] ?? '');
             if ($tid === '') continue;
+            $keep = preg_match('/^s(\d+)$/', $tid, $km) && in_array((int) $km[1], $oldIds, true) && !isset($reused[(int) $km[1]]) ? (int) $km[1] : 0;
+            if ($keep) {
+                $reused[$keep] = true;
+                db_run("INSERT INTO flow_steps (id,flow_id,client_id,sort,pos_x,pos_y,type,config,created_at) VALUES (?,?,?,?,?,?,?, '{}', NOW())",
+                       [$keep, $id, $cid, $i, (int) ($nd['x'] ?? 0), (int) ($nd['y'] ?? 0), (string) ($nd['type'] ?? 'text')]);
+                $map[$tid] = $keep;
+                continue;
+            }
             $map[$tid] = db_insert(
                 "INSERT INTO flow_steps (flow_id,client_id,sort,pos_x,pos_y,type,config,created_at) VALUES (?,?,?,?,?,?, '{}', NOW())",
                 [$id, $cid, $i, (int) ($nd['x'] ?? 0), (int) ($nd['y'] ?? 0), (string) ($nd['type'] ?? 'text')]

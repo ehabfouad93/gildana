@@ -2967,3 +2967,36 @@ function automation_ingest_sheets(int $maxRowsPerFlow = 500): int
 
 // One workflow, many triggers, on WhatsApp, Messenger and Instagram.
 require_once __DIR__ . '/automation_channels.php';
+
+/**
+ * A conversation's answers, per step: [stepId => [answer, …]]. $steps: the automation's steps that
+ * send or ask, in order. $answers: [['step_id', 'body'], …] oldest first.
+ * Answers recorded before steps kept their ids point at steps that no longer exist: a button's
+ * title goes to the step that has that button; any other answer to the next asking step not yet
+ * answered — so older conversations still fill the report's Step columns.
+ */
+function auto_answers_by_step(array $steps, array $answers): array
+{
+    $ids = []; $asks = []; $titles = [];
+    foreach ($steps as $st) {
+        $sid = (int) $st['id']; $ids[$sid] = true;
+        if (in_array($st['type'], ['buttons', 'question', 'list_msg', 'ai_chat', 'ai_branch', 'comment_dm', 'template'], true)) $asks[] = $sid;
+        $c = json_decode((string) ($st['config'] ?? ''), true) ?: [];
+        foreach (array_merge((array) ($c['buttons'] ?? []), (array) ($c['options'] ?? [])) as $b) {
+            $t = mb_strtolower(trim((string) ($b['title'] ?? '')));
+            if ($t !== '') $titles[$t][] = $sid;
+        }
+    }
+    $out = [];
+    foreach ($answers as $a) {
+        $sid = (int) ($a['step_id'] ?? 0); $body = (string) ($a['body'] ?? '');
+        if (!isset($ids[$sid])) {
+            $sid = 0;
+            foreach ($titles[mb_strtolower(trim($body))] ?? [] as $cand) if (empty($out[$cand])) { $sid = $cand; break; }
+            if (!$sid) foreach ($asks as $cand) if (empty($out[$cand]) && !in_array($cand, array_merge(...array_values($titles ?: [[]])), true)) { $sid = $cand; break; }
+            if (!$sid) foreach ($asks as $cand) if (empty($out[$cand])) { $sid = $cand; break; }
+        }
+        if ($sid) $out[$sid][] = $body;
+    }
+    return $out;
+}

@@ -60,6 +60,17 @@ function cs_steps(array $flow): array
     return $order;
 }
 
+/** One conversation's answers per step (older answers matched back to their step), cached per run. */
+function cs_run_answers(int $runId, int $flowId): array
+{
+    static $cache = [], $steps = [];
+    if (isset($cache[$runId])) return $cache[$runId];
+    if (count($cache) > 2000) $cache = [];
+    $steps[$flowId] ??= ($f = db_row("SELECT * FROM flows WHERE id=?", [$flowId])) ? cs_steps($f) : [];
+    $list = db_all("SELECT step_id, body FROM reply_events WHERE run_id=? ORDER BY id", [$runId]);
+    return $cache[$runId] = auto_answers_by_step($steps[$flowId], $list);
+}
+
 /** "Buttons: Which area?" — what a stage is, in a few words. */
 function cs_label(array $step): string
 {
@@ -141,7 +152,7 @@ function campaign_stages_rows(array $camp, string $extraWhere = '', array $extra
                 $run ? ($flowNames[(int) $run['flow_id']] ?? '') : '', $run ? ($statusWords[$run['status']] ?? $run['status']) : 'Not started'];
         foreach ($cols as [$fid, $sid, $asks]) {
             if (!$run || (int) $run['flow_id'] !== $fid) { $row[] = ''; continue; }
-            $ans = $rx ? (string) db_val("SELECT GROUP_CONCAT(body ORDER BY id SEPARATOR ' | ') FROM reply_events WHERE run_id=? AND step_id=?", [(int) $run['id'], $sid]) : '';
+            $ans = $rx ? implode(' | ', cs_run_answers((int) $run['id'], (int) $run['flow_id'])[$sid] ?? []) : '';
             if ($ans !== '') { $row[] = $ans; continue; }
             $st = db_val("SELECT status FROM flow_messages WHERE run_id=? AND step_id=? ORDER BY id DESC LIMIT 1", [(int) $run['id'], $sid]);
             $row[] = $st === null || $st === false ? '' : ($st === 'failed' ? '(not delivered)' : ($asks ? '(sent — no answer yet)' : '(sent)'));

@@ -50,26 +50,38 @@ if (($_GET['export'] ?? '') === 'runs') {
     $flowSteps = cs_steps($flow);
     $stepNo = []; foreach ($flowSteps as $k => $st) $stepNo[(int) $st['id']] = $k + 1;
     // Every answer of a run: all together, one per column (Reply 1, 2…), and per step.
-    $ans = []; $byStep = []; $plain = [];
+    $ans = []; $byStep = []; $plain = []; $raw = [];
     if (replies_ready()) foreach (db_all("SELECT run_id, step_id, kind, body FROM reply_events WHERE flow_id=? ORDER BY id", [$fid]) as $a) {
-        $rid = (int) $a['run_id']; $txt = ($a['kind'] === 'button' ? '[button] ' : '') . $a['body'];
-        $ans[$rid][] = (isset($stepNo[(int) $a['step_id']]) ? 'Step ' . $stepNo[(int) $a['step_id']] . ': ' : '') . $txt;
-        $plain[$rid][] = $txt;
-        $byStep[$rid][(int) $a['step_id']][] = (string) $a['body'];
+        $raw[(int) $a['run_id']][] = $a;
+    }
+    foreach ($raw as $rid => $list) {
+        // Per step — answers from before steps kept their ids are matched back to their step.
+        $byStep[$rid] = auto_answers_by_step($flowSteps, $list);
+        $where = [];
+        foreach ($byStep[$rid] as $sid => $bodies) foreach ($bodies as $b) $where[$b][] = $sid;
+        foreach ($list as $a) {
+            $txt = ($a['kind'] === 'button' ? '[button] ' : '') . $a['body'];
+            $sid = (int) $a['step_id'];
+            if (!isset($stepNo[$sid])) $sid = !empty($where[(string) $a['body']]) ? (int) array_shift($where[(string) $a['body']]) : 0;
+            $ans[$rid][] = (isset($stepNo[$sid]) ? 'Step ' . $stepNo[$sid] . ': ' : '') . $txt;
+            $plain[$rid][] = $txt;
+        }
     }
     $maxR = 0; foreach ($plain as $l) $maxR = max($maxR, count($l));
     // What each step sent each run (the last attempt), to tell "no answer yet" from "never got there".
     $sent = [];
     foreach (db_all("SELECT run_id, step_id, status FROM flow_messages WHERE flow_id=? ORDER BY id", [$fid]) as $m) $sent[(int) $m['run_id']][(int) $m['step_id']] = (string) $m['status'];
-    $head = ['Phone', 'Name', 'Tags', 'Status', 'Where', 'Score', 'Grade', 'Started', 'All answers'];
+    $keys = array_values(array_diff($keys, ['ad_id']));     // the ad id has its own column below
+    $head = ['Phone', 'Name', 'Tags', 'Status', 'Where', 'Score', 'Grade', 'Started', 'Campaign', 'Ad set', 'Ad name', 'Ad id', 'All answers'];
     for ($k = 1; $k <= $maxR; $k++) $head[] = 'Reply ' . $k;
     foreach ($flowSteps as $k => $st) $head[] = 'Step ' . ($k + 1) . ' reply · ' . cs_label($st);
     foreach ($keys as $k) $head[] = $k;
     $out = [$head];
     foreach ($rows as $r) {
         $rid = (int) $r['id']; $cap = $captured($r);
+        $org = auto_sheet_origin($r, ['contact_id' => (int) $r['contact_id']], json_decode((string) ($r['context'] ?? ''), true) ?: []);
         $line = [(string) $r['phone_e164'], (string) $r['name'], (string) $r['ctags'], (string) $r['status'], $whereNow($r), (string) (int) $r['score'], (string) ($r['grade'] ?? ''), (string) $r['created_at'],
-                 implode(' | ', $ans[$rid] ?? [])];
+                 $org['campaign'], $org['adset'], $org['ad_name'], $org['ad_id'], implode(' | ', $ans[$rid] ?? [])];
         for ($k = 0; $k < $maxR; $k++) $line[] = $plain[$rid][$k] ?? '';
         foreach ($flowSteps as $st) {
             $sid = (int) $st['id'];
@@ -83,7 +95,7 @@ if (($_GET['export'] ?? '') === 'runs') {
     // Excel, every cell as text: phone numbers stay whole and dates show in full.
     require_once __DIR__ . '/../includes/sheets_io.php';
     xlsx_download('automation-' . $fid . '-runs' . ($CF['tag'] !== '' ? '-tag-' . preg_replace('/[^A-Za-z0-9_-]+/', '_', $CF['tag']) : '') . ($CF['list'] ? '-list-' . $CF['list'] : '') . '-' . date('Y-m-d') . '.xlsx',
-                  $out, array_merge([16, 22, 14, 12, 30, 8, 8, 18, 34], array_fill(0, max(0, count($head) - 9), 26)));
+                  $out, array_merge([16, 22, 14, 12, 30, 8, 8, 18, 26, 22, 26, 18, 34], array_fill(0, max(0, count($head) - 13), 26)));
 }
 
 $counts = db_row("SELECT COUNT(*) total, SUM(status='completed') completed, SUM(status IN ('waiting_input','waiting_timer','active')) active, SUM(status='blocked') blocked FROM flow_runs WHERE flow_id=?", [$fid]) ?: [];

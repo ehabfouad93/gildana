@@ -113,7 +113,7 @@ if (($_GET['export'] ?? '') === '1') {
             $line[] = $run ? ($runWords[$run['status']] ?? $run['status']) : '';
             foreach ($stepCols as [, $fid, $sid, $asks]) {
                 if (!$run || (int) $run['flow_id'] !== $fid) { $line[] = ''; continue; }
-                $ans = $rx ? (string) db_val("SELECT GROUP_CONCAT(body ORDER BY id SEPARATOR ' | ') FROM reply_events WHERE run_id=? AND step_id=?", [(int) $run['id'], $sid]) : '';
+                $ans = $rx ? implode(' | ', cs_run_answers((int) $run['id'], (int) $run['flow_id'])[$sid] ?? []) : '';
                 if ($ans === '') {
                     $st = db_val("SELECT status FROM flow_messages WHERE run_id=? AND step_id=? ORDER BY id DESC LIMIT 1", [(int) $run['id'], $sid]);
                     $ans = $st === null || $st === false ? '' : ($st === 'failed' ? '(not delivered)' : ($asks ? '(sent — no answer yet)' : '(sent)'));

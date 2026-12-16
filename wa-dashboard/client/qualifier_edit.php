@@ -73,7 +73,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
     $pdo = db();
     $pdo->beginTransaction();
     try {
-        db_run("DELETE FROM flow_steps WHERE flow_id=?", [$id]);
+        // Steps keep their ids where the chain keeps its shape, so conversations under way stay attached.
+            $oldSteps = db_all("SELECT id, type FROM flow_steps WHERE flow_id=? ORDER BY sort, id", [$id]);
+            db_run("DELETE FROM flow_steps WHERE flow_id=?", [$id]);
 
         // Compile a linear flow: template → questions → ai_chat → ai_score → collect → End.
         $chain = [];
@@ -131,8 +133,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
 
         $ids = [];
         foreach ($chain as $pos => $st) {
-            $ids[$pos] = db_insert("INSERT INTO flow_steps (flow_id,client_id,sort,type,config,created_at) VALUES (?,?,?,?,?,NOW())",
-                [$id, $cid, $pos, $st['type'], json_encode($st['config'], JSON_UNESCAPED_UNICODE)]);
+            $cfgJson = json_encode($st['config'], JSON_UNESCAPED_UNICODE);
+                if (isset($oldSteps[$pos]) && $oldSteps[$pos]['type'] === $st['type']) {
+                    db_run("INSERT INTO flow_steps (id,flow_id,client_id,sort,type,config,created_at) VALUES (?,?,?,?,?,?,NOW())",
+                           [(int) $oldSteps[$pos]['id'], $id, $cid, $pos, $st['type'], $cfgJson]);
+                    $ids[$pos] = (int) $oldSteps[$pos]['id'];
+                } else {
+                    $ids[$pos] = db_insert("INSERT INTO flow_steps (flow_id,client_id,sort,type,config,created_at) VALUES (?,?,?,?,?,NOW())",
+                        [$id, $cid, $pos, $st['type'], $cfgJson]);
+                }
         }
         foreach ($chain as $pos => $st) {
             db_run("UPDATE flow_steps SET next_step_id=? WHERE id=?", [$ids[$pos + 1] ?? null, $ids[$pos]]);
