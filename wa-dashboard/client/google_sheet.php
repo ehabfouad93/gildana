@@ -53,10 +53,21 @@ if ($token === '') { http_response_code(400); exit('<p style="font:14px system-u
 <style>body{font:14px system-ui;margin:0;padding:20px;color:#111}</style>
 </head><body>
 <p id="msg">Loading Google's file picker…</p>
+<details id="help" style="position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #e5e7eb;padding:10px 20px;font-size:12.5px;color:#444;z-index:2147483647">
+  <summary style="cursor:pointer;font-weight:600">Google shows "403 — you do not have access"?</summary>
+  <ol style="margin:8px 0 0;padding-inline-start:18px;line-height:1.6">
+    <li>Signed in to several Google accounts? Open this in a window where only the account you connected is signed in (or sign the others out), then try again.</li>
+    <li>Revenect team: the API key must be from the <b>same Cloud project</b> as the OAuth client, with <b>Google Picker API</b> enabled; under Website restrictions use <code>https://<?= e((string) ($_SERVER['HTTP_HOST'] ?? '')) ?>/*</code>.</li>
+    <li>Changed the key or its restrictions just now? Google takes up to 5 minutes to apply it.</li>
+  </ol>
+</details>
 <script src="https://apis.google.com/js/api.js"></script>
 <script>
 const TOKEN = <?= json_encode($token) ?>;
 const KEY   = <?= json_encode($cfg['api_key']) ?>;
+// The Cloud project's number (the start of the OAuth client id): with drive.file the picked sheet is
+// granted to this app only when the picker knows the app — without it, reading the sheet later fails.
+const APP   = <?= json_encode(preg_match('/^(\d+)-/', $cfg['client_id'], $pm) ? $pm[1] : '') ?>;
 
 function fail(t){ document.getElementById('msg').textContent = t; }
 
@@ -64,10 +75,13 @@ gapi.load('picker', () => {
   try {
     const view = new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS)
       .setIncludeFolders(true).setSelectFolderEnabled(false);
-    new google.picker.PickerBuilder()
+    const b = new google.picker.PickerBuilder()
       .addView(view)
       .setOAuthToken(TOKEN)
       .setDeveloperKey(KEY)
+      .setOrigin(window.location.protocol + '//' + window.location.host);
+    if (APP) b.setAppId(APP);
+    b
       .setCallback(data => {
         if (data.action === google.picker.Action.CANCELLED) { window.close(); return; }
         if (data.action !== google.picker.Action.PICKED) return;
