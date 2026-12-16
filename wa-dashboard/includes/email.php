@@ -291,6 +291,13 @@ function email_unsub_url(string $token): string
  */
 function email_personalise(string $html, array $contact, string $token, array $cfg, string $preheader = ''): string
 {
+    // The design's <style> rules written onto its elements, for Outlook and the other mail apps that
+    // ignore <style> (includes/email_inline.php). Once per design, not once per person.
+    static $inlined = [];
+    require_once __DIR__ . '/email_inline.php';
+    $hk = md5($html);
+    if (!isset($inlined[$hk])) { if (count($inlined) > 20) $inlined = []; $inlined[$hk] = email_inline_css($html); }
+    $html = $inlined[$hk];
     $first = trim(explode(' ', trim((string) ($contact['name'] ?? '')))[0] ?? '');
     $extra = ['first_name' => $first, 'email' => (string) ($contact['email'] ?? ''), 'unsubscribe_url' => $token !== '' ? email_unsub_url($token) : '#'];
     $html = preg_replace_callback('/\{\{\s*(unsubscribe_url|first_name|email)\s*\}\}/i', fn($m) => htmlspecialchars($extra[strtolower($m[1])], ENT_QUOTES, 'UTF-8'), $html);
