@@ -701,7 +701,9 @@ function auto_sheet_wanted(array $cfg, array $ctx): bool
                 if (($t['role'] ?? '') === 'user' && in_array(mb_strtolower(trim((string) ($t['text'] ?? ''))), $want, true)) return true;
             }
             return false;
-        default: return !empty($ctx['sheet_reached'][$dest]) || !empty($ctx['sheet_written'][$dest]);
+        // Reached it: marked when the step ran — or, for conversations from before that mark, a
+        // sheet write that failed (the step ran, Google refused).
+        default: return !empty($ctx['sheet_reached'][$dest]) || !empty($ctx['sheet_written'][$dest]) || !empty($ctx['sheet_error']);
     }
 }
 
