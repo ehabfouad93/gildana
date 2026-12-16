@@ -681,6 +681,7 @@ function auto_sheet_export(array $client, array $run, array $step, array $contac
     } else {
         unset($ctx['sheet_error'], $ctx['sheet_failed'][$dest]);
         $ctx['sheet_written'][$dest] = date('Y-m-d H:i:s');   // so "Write past conversations" skips them
+        auto_sheet_tag($cfg, (int) ($contact['id'] ?? 0));
     }
     auto_sheet_status($fid, $dest, !empty($r['ok']), (string) ($r['error'] ?? ''));
 }
@@ -736,7 +737,9 @@ function auto_sheet_row(array $run, array $contact, array $ctx, array $fields, ?
     foreach ((array) ($ctx['transcript'] ?? []) as $t) {
         if (($t['role'] ?? '') === 'user' && trim((string) ($t['text'] ?? '')) !== '') { $last = (string) $t['text']; $all[] = $last; }
     }
-    $available = [
+    // Where they came from: the ad, ad set and campaign (only looked up when the sheet asks for them).
+    $origin = array_intersect(array_map('strtolower', $fields), ['campaign', 'adset', 'ad_name', 'ad_id']) ? auto_sheet_origin($run, $contact, $ctx) : [];
+    $available = $origin + [
         'date'        => $when ?? date('Y-m-d H:i'),
         'phone'       => (string) ($contact['phone_e164'] ?? ''),
         'name'        => (string) ($contact['name'] ?? ''),
@@ -753,6 +756,45 @@ function auto_sheet_row(array $run, array $contact, array $ctx, array $fields, ?
     $row = [];
     foreach ($fields as $f) $row[] = $available[strtolower($f)] ?? '';
     return $row;
+}
+
+/**
+ * The ad a conversation came from, by name: what the contact already carries (a lead form, a
+ * Click-to-WhatsApp ad matched by Campaign labels), else the ad id looked up in the synced ads,
+ * else the ad's headline. ['campaign', 'adset', 'ad_name', 'ad_id'] — '' when unknown.
+ */
+function auto_sheet_origin(array $run, array $contact, array $ctx): array
+{
+    $cid = (int) ($contact['contact_id'] ?? $run['contact_id'] ?? $contact['id'] ?? 0);
+    $c = $cid ? (db_row("SELECT * FROM contacts WHERE id=?", [$cid]) ?: []) : [];
+    $f = (array) ($ctx['fields'] ?? []);
+    $o = ['campaign' => (string) ($c['campaign'] ?? ''), 'adset' => (string) ($c['adset'] ?? ''), 'ad_name' => (string) ($c['ad_name'] ?? ''),
+          'ad_id' => (string) (($c['meta_ad_id'] ?? '') ?: ($f['ad_id'] ?? '') ?: ($c['ad_source_id'] ?? ''))];
+    if ($o['ad_id'] !== '' && ($o['campaign'] === '' || $o['adset'] === '' || $o['ad_name'] === '')) {
+        static $seen = [];
+        $k = (int) ($run['client_id'] ?? $c['client_id'] ?? 0) . '|' . $o['ad_id'];
+        if (!array_key_exists($k, $seen)) {
+            $seen[$k] = null;
+            try { require_once __DIR__ . '/campaign_labels.php'; if (function_exists('cl_ad_for')) $seen[$k] = cl_ad_for((int) explode('|', $k)[0], ['ad_id' => $o['ad_id']]); } catch (Throwable $e) {}
+        }
+        if ($ad = $seen[$k]) {
+            if ($o['campaign'] === '') $o['campaign'] = (string) $ad['campaign_name'];
+            if ($o['adset'] === '')    $o['adset'] = (string) $ad['adset_name'];
+            if ($o['ad_name'] === '')  $o['ad_name'] = (string) $ad['ad_name'];
+        }
+    }
+    if ($o['ad_name'] === '' && !empty($f['ad_headline']) && $o['ad_id'] !== '') $o['ad_name'] = (string) $f['ad_headline'];
+    return $o;
+}
+
+/** "Tag them when written": the step's tags, put on the person once their row is in the sheet. */
+function auto_sheet_tag(array $cfg, int $contactId): void
+{
+    $tags = array_values(array_filter(array_map('trim', preg_split('/[,،]+/u', (string) ($cfg['add_tags'] ?? '')) ?: [])));
+    if (!$tags || !$contactId) return;
+    $c = db_row("SELECT id, tags FROM contacts WHERE id=?", [$contactId]);
+    if (!$c) return;
+    foreach ($tags as $t) { auto_add_tag($c, $t); $c = db_row("SELECT id, tags FROM contacts WHERE id=?", [$contactId]) ?: $c; }
 }
 
 /** The last write of a sheet step, for its panel: ['ok', 'at', 'error']. */
@@ -809,6 +851,7 @@ function auto_sheet_backfill(array $client, array $flow, array $step, int $max =
         auto_sheet_status((int) $flow['id'], $sid, !empty($res['ok']), (string) ($res['error'] ?? ''), $by);
         if (empty($res['ok'])) return ['ok' => false, 'written' => $written, 'left' => count($todo) - $written, 'error' => (string) $res['error']];
         foreach ($batch as [$r, $ctx]) {
+            auto_sheet_tag($cfg, (int) $r['contact_id']);
             $ctx['sheet_written'][$sid] = date('Y-m-d H:i:s');
             db_run("UPDATE flow_runs SET context=? WHERE id=?", [json_encode($ctx, JSON_UNESCAPED_UNICODE), (int) $r['id']]);
         }

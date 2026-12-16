@@ -291,7 +291,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
                             'sheet_tab' => (string) ($c['sheet_tab'] ?? ''), 'fields' => array_values(array_unique(array_filter(array_map(fn($f) => is_string($f) ? mb_substr(trim($f), 0, 60) : '', (array) ($c['fields'] ?? []))))),
                             'who' => in_array(($c['who'] ?? ''), ['reached', 'all', 'button'], true) ? $c['who'] : 'reached',
                             'buttons' => array_values(array_unique(array_filter(array_map(fn($b) => is_string($b) ? mb_substr(trim($b), 0, 60) : '', (array) ($c['buttons'] ?? []))))),
-                            'auto' => !array_key_exists('auto', $c) || !empty($c['auto'])];
+                            'auto' => !array_key_exists('auto', $c) || !empty($c['auto']),
+                            'add_tags' => mb_substr(trim((string) ($c['add_tags'] ?? '')), 0, 200)];
                     $next = $R($out['next'] ?? null); break;
                 case 'buttons':
                     $btns = [];
@@ -488,7 +489,7 @@ function automation_graph_for_editor(int $id): array
                     'sheet_id' => $c['sheet_id'] ?? '', 'sheet_name' => $c['sheet_name'] ?? '', 'sheet_tab' => $c['sheet_tab'] ?? '', 'to_crm' => !empty($c['to_crm']),
                     'webhook_url' => $c['webhook_url'] ?? '', 'emails' => $c['emails'] ?? '', 'secret' => $c['secret'] ?? ''];
                 $node['outputs']['next'] = $tid($s['next_step_id']); break;
-            case 'sheet_export': $node['config'] = ['sheet_id' => $c['sheet_id'] ?? '', 'sheet_name' => $c['sheet_name'] ?? '', 'sheet_tab' => $c['sheet_tab'] ?? '', 'fields' => $c['fields'] ?? ['date','phone','name','last_reply','score','grade'], 'who' => $c['who'] ?? 'reached', 'buttons' => $c['buttons'] ?? [], 'auto' => !array_key_exists('auto', $c) || !empty($c['auto'])]; $node['outputs']['next'] = $tid($s['next_step_id']); break;
+            case 'sheet_export': $node['config'] = ['sheet_id' => $c['sheet_id'] ?? '', 'sheet_name' => $c['sheet_name'] ?? '', 'sheet_tab' => $c['sheet_tab'] ?? '', 'fields' => $c['fields'] ?? ['date','phone','name','last_reply','score','grade'], 'who' => $c['who'] ?? 'reached', 'buttons' => $c['buttons'] ?? [], 'auto' => !array_key_exists('auto', $c) || !empty($c['auto']), 'add_tags' => (string) ($c['add_tags'] ?? '')]; $node['outputs']['next'] = $tid($s['next_step_id']); break;
             case 'buttons':
                 $node['config'] = ['body' => $c['body'] ?? '', 'image' => $c['image'] ?? '', 'save_as' => $c['save_as'] ?? '', 'buttons' => array_map(fn($b) => ['title' => $b['title'] ?? '', 'points' => (int) ($b['points'] ?? 0)], (array) ($c['buttons'] ?? []))];
                 foreach ((array) ($c['buttons'] ?? []) as $bi => $b) $node['outputs']['b' . $bi] = $tid($b['next_step_id'] ?? null);
@@ -1790,12 +1791,13 @@ function cfgForm(n){ const c=n.config;
           </div><div class="hint" id="sx-status"></div></label>
         <label><span class="lbl">Tab</span><select id="sx-tab" data-k="sheet_tab"><option value="${esc(c.sheet_tab||'')}">${esc(c.sheet_tab||'— choose a sheet first —')}</option></select></label>
         <div class="lbl mt10">Columns to write</div>`
-        + ['date','phone','name','last_reply','all_answers','score','grade','tags'].concat(f.filter(k=>!['date','phone','name','last_reply','all_answers','score','grade','tags'].includes(k))).map(k=>`<label style="display:flex;gap:6px;font-weight:normal;align-items:center"><input type="checkbox" class="sxf" value="${esc(k)}" ${f.includes(k)?'checked':''} style="width:auto">${esc(k)}</label>`).join('')
+        + SX_COLS.concat(f.filter(k=>!SX_COLS.includes(k))).map(k=>`<label style="display:flex;gap:6px;font-weight:normal;align-items:center"><input type="checkbox" class="sxf" value="${esc(k)}" ${f.includes(k)?'checked':''} style="width:auto">${esc(k)}${SX_HINT[k]?' <span class="muted" style="font-size:11.5px">— '+SX_HINT[k]+'</span>':''}</label>`).join('')
         + `<div class="lbl mt10">Who to write</div>
            <label style="display:flex;gap:6px;font-weight:normal;align-items:center"><input type="radio" name="sx-who" value="reached" ${(c.who||'reached')==='reached'?'checked':''} style="width:auto">Everyone who reaches this step</label>
            <label style="display:flex;gap:6px;font-weight:normal;align-items:center"><input type="radio" name="sx-who" value="button" ${c.who==='button'?'checked':''} style="width:auto">Only people who tapped a button I choose</label>
            <div id="sx-btns" style="margin:2px 0 4px 22px" ${c.who==='button'?'':'hidden'}>${sxButtonChoices(c)}</div>
            <label style="display:flex;gap:6px;font-weight:normal;align-items:center"><input type="radio" name="sx-who" value="all" ${c.who==='all'?'checked':''} style="width:auto">Everyone this automation talks to</label>`
+        + `<label style="margin-top:10px"><span class="lbl">Tag them when written <span class="muted">(optional)</span></span><input id="sx-tags" value="${esc(c.add_tags||'')}" placeholder="e.g. sent-to-sales, hot"><div class="hint" style="margin-top:2px">One or more tags, separated by commas — added to the contact once their row is in the sheet.</div></label>`
         + `<label style="display:flex;gap:6px;align-items:center;margin-top:10px;font-weight:600"><input type="checkbox" id="sx-auto" ${c.auto===false?'':'checked'} style="width:auto">Write automatically</label>
            <div class="hint" style="margin-top:0">On: each person is written when they reach this step, and the background check adds anyone missed. Off: nothing is written until you press “Write past conversations”.</div>`
         + `<label style="margin-top:6px"><span class="lbl">Also write a saved answer</span><div style="display:flex;gap:6px"><input id="sx-extra" placeholder="e.g. budget — a question's “Save answer as”" style="flex:1"><button type="button" class="btn btn-ghost btn-sm" onclick="sxAddField()">Add</button></div></label>`
@@ -2098,6 +2100,8 @@ function bindCfg(){
     document.querySelectorAll('#cfg-body input[name=sx-who]').forEach(r=>r.addEventListener('change',()=>{
       current.config.who=r.value; const b=document.getElementById('sx-btns'); if(b) b.hidden=r.value!=='button'; renderKeepPanel(false);
     }));
+    const sxt=document.getElementById('sx-tags');
+    if(sxt) sxt.addEventListener('input',()=>{ current.config.add_tags=sxt.value; });
     const sxa=document.getElementById('sx-auto');
     if(sxa) sxa.addEventListener('change',()=>{ current.config.auto=sxa.checked; renderKeepPanel(false); });
     document.querySelectorAll('#cfg-body .sxb').forEach(cb=>cb.addEventListener('change',()=>{
@@ -2349,6 +2353,9 @@ window.addEventListener('message', ev=>{
   loadSheetTabs(d.id,'');
   renderKeepPanel(false);
 });
+/* The columns a sheet step can write, in this order; the ad ones are where the person came from. */
+const SX_COLS=['date','phone','name','last_reply','all_answers','score','grade','tags','campaign','adset','ad_name','ad_id'];
+const SX_HINT={campaign:'campaign name',adset:'ad set name',ad_name:'ad name',ad_id:'ad id',all_answers:'every answer, in order'};
 /* "Who to write → only people who tapped…": every button and list option in this automation. */
 function sxButtonChoices(c){
   const titles=[]; Object.values(nodes||{}).forEach(n=>{ n.config=n.config||{};
