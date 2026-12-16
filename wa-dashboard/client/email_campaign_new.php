@@ -2,11 +2,57 @@
 declare(strict_types=1);
 require __DIR__ . '/_init.php';
 require_once __DIR__ . '/../includes/email.php';
+require_once __DIR__ . '/../includes/contacts.php';
+require_once __DIR__ . '/../includes/import.php';
 
 /** Send an email template to one or more lists — now or at a set time. */
 $cid = (int) $CLIENT['id'];
 
 if (isset($_GET['count'])) json_out(['count' => email_audience($cid, array_map('intval', explode(',', (string) $_GET['count'])), true)]);
+
+/* Add emails straight from here: pasted, or a CSV / Excel file. Each is saved to Contacts (found by
+   its email, so nobody twice) and put in a list — a new one or one you have — which is then ticked. */
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['ajax'] ?? '') === 'add_emails') {
+    verify_csrf();
+    if (!can_write()) json_out(['ok' => false, 'error' => 'You can only view campaigns.']);
+    @set_time_limit(300);
+    $people = contact_parse_emails((string) ($_POST['emails'] ?? ''));
+    if (!empty($_FILES['file']['tmp_name']) && (int) ($_FILES['file']['error'] ?? 1) === UPLOAD_ERR_OK) {
+        $rd = import_read((string) $_FILES['file']['tmp_name'], (string) $_FILES['file']['name']);
+        if (!$rd['ok']) json_out(['ok' => false, 'error' => $rd['error']]);
+        $map = import_guess_mapping($rd['header'], $cid);
+        $ei = $map['email'] ?? null; $ni = $map['name'] ?? null;
+        $seen = array_flip(array_column($people, 'email'));
+        // A file with no header row: the first row is an address — read it too.
+        $grid = $rd['rows'];
+        if ($ei === null && contact_parse_emails(implode("\t", $rd['header']))) array_unshift($grid, $rd['header']);
+        foreach ($grid as $r) {
+            $em = $ei !== null ? mb_strtolower(trim((string) ($r[$ei] ?? ''))) : '';
+            if (!filter_var($em, FILTER_VALIDATE_EMAIL)) { $found = contact_parse_emails(implode("\t", array_map('strval', $r))); $em = $found[0]['email'] ?? ''; }
+            if ($em === '' || isset($seen[$em])) continue;
+            $seen[$em] = 1;
+            $people[] = ['email' => $em, 'name' => $ni !== null ? trim((string) ($r[$ni] ?? '')) : ''];
+        }
+    }
+    if (!$people) json_out(['ok' => false, 'error' => 'No email addresses found — paste them (one per line), or upload a CSV / Excel file with an email column.']);
+    if (count($people) > 50000) json_out(['ok' => false, 'error' => 'More than 50,000 addresses — import them in Contacts → Import instead.']);
+    $listId = (int) ($_POST['list_id'] ?? 0);
+    if ($listId && !db_val("SELECT 1 FROM contact_lists WHERE id=? AND client_id=?", [$listId, $cid])) $listId = 0;
+    if (!$listId) {
+        $ln = mb_substr(trim((string) ($_POST['list_name'] ?? '')), 0, 160) ?: 'Emails ' . date('j M Y');
+        $listId = (int) db_val("SELECT id FROM contact_lists WHERE client_id=? AND LOWER(name)=? LIMIT 1", [$cid, mb_strtolower($ln)])
+               ?: db_insert("INSERT INTO contact_lists (client_id,name,created_at) VALUES (?,?,NOW())", [$cid, $ln]);
+    }
+    $added = $updated = 0; $bad = [];
+    foreach ($people as $p) {
+        $r = contact_save_email($cid, $p['email'], $p['name'], '', [], [$listId], 'email_import');
+        if ($r['error'] !== '') { if (count($bad) < 5) $bad[] = $r['error']; continue; }
+        $r['new'] ? $added++ : $updated++;
+    }
+    $l = db_row("SELECT id, name, (SELECT COUNT(*) FROM contact_list_members m WHERE m.list_id=contact_lists.id) members FROM contact_lists WHERE id=?", [$listId]);
+    json_out(['ok' => true, 'added' => $added, 'updated' => $updated, 'bad' => $bad,
+              'list' => ['id' => (int) $l['id'], 'name' => (string) $l['name'], 'members' => (int) $l['members']]]);
+}
 
 $tpls = email_templates($cid);
 $lists = db_all("SELECT l.id, l.name, (SELECT COUNT(*) FROM contact_list_members m WHERE m.list_id=l.id) members FROM contact_lists l WHERE l.client_id=? ORDER BY l.name", [$cid]);
@@ -71,7 +117,24 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
         <?php endforeach; ?>
         <?php if (!$lists): ?><span class="text-muted">No lists yet — make one in <a href="lists.php">Lists</a>.</span><?php endif; ?>
       </div></div>
-      <div class="text-muted" id="ec-reach" style="font-size:12.5px;margin-top:6px">Choose at least one list.</div></div>
+      <div class="text-muted" id="ec-reach" style="font-size:12.5px;margin-top:6px">Choose at least one list.</div>
+      <details class="ec-add" id="ec-add">
+        <summary>＋ Add emails — paste them or upload a sheet</summary>
+        <div class="ec-add-b">
+          <textarea id="ea-text" rows="5" class="ltr" placeholder="sara@company.com&#10;Ahmed Ali <ahmed@mail.com>&#10;one per line — a name next to the address is kept"></textarea>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <label class="btn btn-ghost btn-sm">Upload CSV / Excel<input type="file" id="ea-file" accept=".csv,.txt,.xlsx" hidden></label>
+            <span class="text-muted" id="ea-fname" style="font-size:12px">A column named “email” (and “name”) — or any column with addresses.</span>
+          </div>
+          <div class="grid2" style="margin-top:8px">
+            <label><span class="lbl">Put them in</span><select id="ea-list"><option value="0">A new list</option>
+              <?php foreach ($lists as $l): ?><option value="<?= (int) $l['id'] ?>"><?= e((string) $l['name']) ?></option><?php endforeach; ?></select></label>
+            <label id="ea-newname"><span class="lbl">New list name</span><input id="ea-lname" value="Emails <?= e(date('j M Y')) ?>"></label>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="ea-go">Save to Contacts and use this list</button>
+          <div id="ea-st" class="text-muted" style="font-size:12.5px;margin-top:6px"></div>
+        </div>
+      </details></div>
     <div class="field"><span class="lbl">When</span>
       <label class="mod-all"><input type="radio" name="when" value="now" <?= ($_POST['when'] ?? 'now') === 'now' ? 'checked' : '' ?>> Now</label>
       <label class="mod-all"><input type="radio" name="when" value="later" <?= ($_POST['when'] ?? '') === 'later' ? 'checked' : '' ?>> Later: <input type="datetime-local" name="scheduled_at" value="<?= e((string) ($_POST['scheduled_at'] ?? '')) ?>"></label></div>
@@ -94,6 +157,34 @@ document.getElementById('ls-pick').addEventListener('change', () => {
     h.textContent = d ? d.count.toLocaleString() + ' people with an email address will get it.' : 'Could not count.'; }, 250);
 });
 document.getElementById('ls-pick').dispatchEvent(new Event('change'));
+/* Add emails: saved to Contacts, put in a list, and that list ticked here. */
+const ea = id => document.getElementById(id);
+ea('ea-list').addEventListener('change', e => { ea('ea-newname').hidden = e.target.value !== '0'; });
+ea('ea-file').addEventListener('change', e => { ea('ea-fname').textContent = e.target.files[0] ? e.target.files[0].name : ''; });
+ea('ea-go').addEventListener('click', async () => {
+  const fd = new FormData(); fd.append('ajax', 'add_emails'); fd.append('csrf_token', <?= json_encode(csrf_token()) ?>);
+  fd.append('emails', ea('ea-text').value); fd.append('list_id', ea('ea-list').value); fd.append('list_name', ea('ea-lname').value);
+  if (ea('ea-file').files[0]) fd.append('file', ea('ea-file').files[0]);
+  ea('ea-go').disabled = true; ea('ea-st').textContent = 'Saving…';
+  const d = await (await fetch('email_campaign_new.php', {method:'POST', body:fd})).json().catch(() => ({ok:false, error:'The server did not answer.'}));
+  ea('ea-go').disabled = false;
+  if (!d.ok) { ea('ea-st').textContent = '✕ ' + d.error; return; }
+  // The list in the picker: tick it (add it when it is new), with its new member count.
+  let cb = document.querySelector('#ls-pick input[value="' + d.list.id + '"]');
+  if (!cb) {
+    const row = document.createElement('label'); row.className = 'ls-row';
+    row.innerHTML = '<input type="checkbox" name="list_ids[]" value="' + d.list.id + '"><span class="ls-n"></span><span class="ls-c"></span>';
+    row.querySelector('.ls-n').textContent = d.list.name;
+    document.querySelector('#ls-pick .ls-rows').prepend(row); cb = row.querySelector('input');
+    const o = document.createElement('option'); o.value = d.list.id; o.textContent = d.list.name; ea('ea-list').append(o);
+  }
+  cb.closest('.ls-row').querySelector('.ls-c').textContent = d.list.members.toLocaleString() + ' members';
+  cb.checked = true; cb.closest('.ls-row').scrollIntoView({block:'nearest'});
+  document.getElementById('ls-pick').dispatchEvent(new Event('change'));
+  ea('ea-st').textContent = '✓ ' + d.added + ' new contact' + (d.added === 1 ? '' : 's') + (d.updated ? ', ' + d.updated + ' already in Contacts' : '')
+    + ' — in “' + d.list.name + '”, now selected above.' + (d.bad.length ? ' Left out: ' + d.bad.join(' ') : '');
+  ea('ea-text').value = ''; ea('ea-file').value = ''; ea('ea-fname').textContent = '';
+});
 </script>
 <?php endif; ?>
 <?php layout_footer(); ?>

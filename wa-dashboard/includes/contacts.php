@@ -96,7 +96,7 @@ function contact_selection_where(int $clientId, array $post): array
         $q   = trim((string) ($post['q'] ?? ''));
         $tag = trim((string) ($post['tag'] ?? ''));
         $opt = (string) ($post['opt'] ?? '');
-        if ($q !== '')   { $sql .= " AND (phone_e164 LIKE ? OR name LIKE ?)"; $params[] = "%$q%"; $params[] = "%$q%"; }
+        if ($q !== '')   { $sql .= " AND (phone_e164 LIKE ? OR name LIKE ? OR email LIKE ?)"; $params[] = "%$q%"; $params[] = "%$q%"; $params[] = "%$q%"; }
         if ($tag !== '') { $sql .= " AND FIND_IN_SET(?, tags)";               $params[] = $tag; }
         if ($opt === 'in' || $opt === 'out') { $sql .= " AND opt_in_status = ?"; $params[] = $opt; }
         // A list: its members (the list must be this account's).
@@ -281,4 +281,49 @@ function contact_filter_bar(int $clientId, array $f, array $keep, string $label 
         $h .= '<a class="btn-link" href="?' . e(http_build_query(array_filter(array_diff_key($keep, ['tag' => 1, 'list' => 1, 'page' => 1]), fn($v) => $v !== '' && $v !== null))) . '">Clear</a>';
     }
     return $h . '<noscript><button class="btn btn-ghost btn-sm">Apply</button></noscript></form>';
+}
+
+/**
+ * Save someone by email (and phone, when there is one) — for email-only people: a sheet of
+ * emails, an email pasted into a campaign, a contact added with no number. Found by email, else
+ * by phone; created when new. Name and tags fill in, never blank out. Optionally put in lists.
+ * Returns ['id' => contact id or 0, 'new' => bool, 'error' => ''].
+ */
+function contact_save_email(int $clientId, string $email, string $name = '', string $phone = '', array $tags = [], array $listIds = [], string $source = 'manual'): array
+{
+    $email = mb_strtolower(trim($email));
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) return ['id' => 0, 'new' => false, 'error' => '"' . $email . '" is not an email address.'];
+    if ($email === '' && $phone === '') return ['id' => 0, 'new' => false, 'error' => 'An email or a phone number is needed.'];
+    $row = $email !== '' ? db_row("SELECT * FROM contacts WHERE client_id=? AND LOWER(email)=? ORDER BY id LIMIT 1", [$clientId, $email]) : null;
+    if (!$row && $phone !== '') $row = db_row("SELECT * FROM contacts WHERE client_id=? AND phone_e164=?", [$clientId, $phone]);
+    $new = false;
+    if ($row) {
+        $id = (int) $row['id'];
+        $tg = tags_join(array_merge(tags_split((string) ($row['tags'] ?? '')), $tags));
+        db_run("UPDATE contacts SET name=COALESCE(NULLIF(?,''), name), email=COALESCE(NULLIF(?,''), email), phone_e164=COALESCE(phone_e164, NULLIF(?,'')), tags=? WHERE id=?",
+               [mb_substr($name, 0, 150), $email, $phone, $tg, $id]);
+    } else {
+        $id = db_insert("INSERT INTO contacts (client_id,phone_e164,name,email,tags,opt_in_status,source,created_at) VALUES (?,?,?,?,?, 'in', ?, NOW())",
+                        [$clientId, $phone !== '' ? $phone : null, mb_substr($name, 0, 150), $email !== '' ? $email : null, tags_join($tags), $source]);
+        $new = true;
+    }
+    foreach (array_unique(array_filter(array_map('intval', $listIds))) as $lid) {
+        if (db_val("SELECT 1 FROM contact_lists WHERE id=? AND client_id=?", [$lid, $clientId])) db_run("INSERT IGNORE INTO contact_list_members (list_id,contact_id) VALUES (?,?)", [$lid, $id]);
+    }
+    return ['id' => $id, 'new' => $new, 'error' => ''];
+}
+
+/** Emails and names out of pasted text: one per line, "Name <a@b.com>", "a@b.com, Name" or just addresses. */
+function contact_parse_emails(string $text): array
+{
+    $out = [];
+    foreach (preg_split('/\r\n|\r|\n|;/', $text) as $line) {
+        if (!preg_match_all('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/iu', $line, $m)) continue;
+        $rest = trim(preg_replace('/[<>"\',\t]+/', ' ', str_replace($m[0], '', $line)));
+        foreach ($m[0] as $i => $e) {
+            $k = mb_strtolower($e);
+            if (!isset($out[$k])) $out[$k] = ['email' => $k, 'name' => count($m[0]) === 1 ? trim(preg_replace('/\s+/', ' ', $rest)) : ''];
+        }
+    }
+    return array_values($out);
 }

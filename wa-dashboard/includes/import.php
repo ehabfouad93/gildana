@@ -374,6 +374,34 @@ function import_contacts(array $client, array $header, array $rows, array $map, 
         }
         $rawPhone = $col($r, 'phone');
 
+        /* An email list: no usable phone, but an email — saved as an email-only contact (found by its
+           email, so a second import updates it), into the chosen lists, ready for email campaigns. */
+        $rowEmail = $col($r, 'email');
+        if ($rowEmail === '' && filter_var($rawPhone, FILTER_VALIDATE_EMAIL)) $rowEmail = $rawPhone;     // the only column was the email
+        if ($rowEmail !== '' && filter_var($rowEmail, FILTER_VALIDATE_EMAIL) && normalize_phone($rawPhone, $country, $hint) === '' && !$toCrm) {
+            require_once __DIR__ . '/contacts.php';
+            $k = 'e:' . mb_strtolower($rowEmail);
+            if (isset($seen[$k])) { $sum['repeated']++; $problem($line, "{$rowEmail} is also on row {$seen[$k]} — merged into one contact."); }
+            $seen[$k] ??= $line;
+            $rowLists = array_values(array_filter(array_map('trim', preg_split('/[,;|،]+/u', $col($r, 'list')) ?: []), 'strlen'));
+            $lids = array_filter([(int) ($opts['list_id'] ?? 0)]);
+            foreach ($rowLists as $ln) {
+                $lk = mb_strtolower($ln);
+                if (!isset($listCache[$lk])) {
+                    $lid = (int) db_val("SELECT id FROM contact_lists WHERE client_id=? AND LOWER(name)=? LIMIT 1", [$cid, $lk]);
+                    if (!$lid) { $lid = db_insert("INSERT INTO contact_lists (client_id,name,created_at) VALUES (?,?,NOW())", [$cid, mb_substr($ln, 0, 160)]); $sum['new_lists'][] = $ln; }
+                    $listCache[$lk] = $lid;
+                }
+                $lids[] = $listCache[$lk];
+            }
+            $rowTags = array_values(array_filter(array_map('trim', array_merge(preg_split('/[,;|،]+/u', $col($r, 'tags')) ?: [], (array) ($opts['tags'] ?? []))), 'strlen'));
+            $res = contact_save_email($cid, $rowEmail, $col($r, 'name'), '', $rowTags, $lids, $source);
+            if ($res['error'] !== '') { $sum['skipped']++; $problem($line, $res['error']); continue; }
+            if ($res['new']) $sum['added']++; elseif ($seen[$k] === $line) $sum['updated']++;
+            $sum['email_only'] = ($sum['email_only'] ?? 0) + 1;
+            continue;
+        }
+
         // Excel shortened this number in the CSV (2.01001E+11): the missing digits are gone for
         // good, and guessing them would message a stranger. Say so, so they can fix the column.
         if (preg_match('/^\d(\.\d+)?E\+?\d+$/i', $rawPhone)) {

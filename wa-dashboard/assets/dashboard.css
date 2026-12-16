@@ -2075,6 +2075,10 @@ a.viz-kpi:hover { border-color: var(--brand); }
 .ls-pick { border: 1px solid var(--line-strong); border-radius: 10px; background: var(--white); max-height: 260px; overflow-y: auto; }
 .ls-pick .ls-q { border: 0; border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; width: 100%; padding: 9px 12px; position: sticky; top: 0; background: var(--white); z-index: 1; }
 .ls-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: pointer; font-weight: 400; margin: 0; }
+.ec-add { margin-top: 10px; border: 1px dashed var(--line-strong); border-radius: 10px; }
+.ec-add > summary { cursor: pointer; padding: 9px 12px; font-weight: 600; font-size: 13px; color: var(--accent, #7c3aed); }
+.ec-add-b { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.ec-add-b textarea { width: 100%; }
 .ls-row:last-child { border-bottom: 0; }
 .ls-row:hover { background: var(--paper); }
 .ls-row input { width: auto; margin: 0; }

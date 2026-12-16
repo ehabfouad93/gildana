@@ -13,15 +13,16 @@ if (($_GET['export'] ?? '') === '1') {
     // Export what is on screen, not the whole book: someone who filtered to a tag and then
     // pressed Export means that tag.
     [$xw, $xp] = contact_selection_where($cid, ['scope' => 'filter'] + $_GET);
-    $rows = db_all("SELECT phone_e164,name,opt_in_status,tags,created_at FROM contacts WHERE {$xw} ORDER BY id DESC", $xp);
+    $rows = db_all("SELECT phone_e164,name,email,opt_in_status,tags,created_at FROM contacts WHERE {$xw} ORDER BY id DESC", $xp);
     if (function_exists('crm_audit')) crm_audit($cid, (int) ($PERM_USER['id'] ?? 0) ?: null, 'export', null, 'contacts', count($rows));
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="contacts-' . date('Y-m-d') . '.csv"');
     echo "\xEF\xBB\xBF";
-    echo "phone,name,opt_in_status,tags,created_at\n";
+    echo "phone,name,email,opt_in_status,tags,created_at\n";
     foreach ($rows as $r) {
         echo csv_cell((string) $r['phone_e164']) . ','
            . csv_cell((string) $r['name']) . ','
+           . csv_cell((string) $r['email']) . ','
            . csv_cell((string) $r['opt_in_status']) . ','
            . csv_cell((string) $r['tags']) . ','
            . csv_cell((string) $r['created_at']) . "\n";
@@ -43,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
     if ($a === 'get_contact') {
         $attrs = json_decode((string) ($mine['attributes'] ?? ''), true);
         json_out(['ok' => true, 'contact' => [
-            'id' => (int) $mine['id'], 'name' => (string) $mine['name'], 'tags' => (string) $mine['tags'], 'opt_in' => $mine['opt_in_status'] !== 'out',
+            'id' => (int) $mine['id'], 'name' => (string) $mine['name'], 'email' => (string) ($mine['email'] ?? ''), 'tags' => (string) $mine['tags'], 'opt_in' => $mine['opt_in_status'] !== 'out',
             'phone' => $phoneLocked ? '' : (string) $mine['phone_e164'], 'phone_locked' => $phoneLocked,
             'attributes' => is_array($attrs) ? array_map(fn($k, $v) => ['k' => (string) $k, 'v' => is_scalar($v) ? (string) $v : json_encode($v, JSON_UNESCAPED_UNICODE)], array_keys($attrs), $attrs) : [],
         ]]);
@@ -59,6 +60,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
                 if (db_val("SELECT 1 FROM contacts WHERE client_id=? AND phone_e164=? AND id<>?", [$cid, $phone, $id])) json_out(['ok' => false, 'error' => 'Another contact already has that number.']);
                 $set[] = 'phone_e164=?'; $vals[] = $phone;
             }
+        }
+        if (array_key_exists('email', $_POST)) {
+            $em = mb_strtolower(trim((string) $_POST['email']));
+            if ($em !== '' && !filter_var($em, FILTER_VALIDATE_EMAIL)) json_out(['ok' => false, 'error' => 'That email address does not look right.']);
+            if ($em === '' && trim((string) ($mine['phone_e164'] ?? '')) === '') json_out(['ok' => false, 'error' => 'This contact has no phone number — keep an email, or add a number.']);
+            $set[] = 'email=?'; $vals[] = $em !== '' ? $em : null;
         }
         // Saved details: name / value pairs — what automations captured, or anything typed here.
         $attrs = [];
@@ -157,22 +164,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
 $err = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_contact') {
     verify_csrf();
-    $phone = normalize_phone((string) ($_POST['phone'] ?? ''), $country);
+    $rawPhone = trim((string) ($_POST['phone'] ?? ''));
+    $phone = normalize_phone($rawPhone, $country);
+    $email = mb_strtolower(trim((string) ($_POST['email'] ?? '')));
     $name  = trim((string) ($_POST['name'] ?? ''));
-    if ($phone === '') {
-        $err = 'Enter a valid phone number (with country code).';
-    } else {
+    $tags  = tags_split((string) ($_POST['tags'] ?? ''));
+    $lists = array_filter([(int) ($_POST['list_id'] ?? 0)]);
+    if ($rawPhone !== '' && $phone === '') $err = 'Enter a valid phone number (with country code), or leave it empty and give an email.';
+    elseif ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) $err = 'That email address does not look right.';
+    elseif ($phone === '' && $email === '') $err = 'Enter a phone number, an email, or both.';
+    else {
         try {
-            db_run(
-                "INSERT INTO contacts (client_id,phone_e164,name,tags,opt_in_status,source,created_at)
-                 VALUES (?,?,?,?, 'in','manual',NOW())
-                 ON DUPLICATE KEY UPDATE name=VALUES(name), tags=VALUES(tags)",
-                [$cid, $phone, $name, tags_join(tags_split((string) ($_POST['tags'] ?? '')))]
-            );
+            if ($email !== '') {
+                $r = contact_save_email($cid, $email, $name, $phone, $tags, $lists);
+                if ($r['error'] !== '') throw new RuntimeException($r['error']);
+            } else {
+                db_run("INSERT INTO contacts (client_id,phone_e164,name,tags,opt_in_status,source,created_at)
+                        VALUES (?,?,?,?, 'in','manual',NOW())
+                        ON DUPLICATE KEY UPDATE name=VALUES(name), tags=VALUES(tags)", [$cid, $phone, $name, tags_join($tags)]);
+                $nid = (int) db_val("SELECT id FROM contacts WHERE client_id=? AND phone_e164=?", [$cid, $phone]);
+                foreach ($lists as $lid) if (db_val("SELECT 1 FROM contact_lists WHERE id=? AND client_id=?", [$lid, $cid])) db_run("INSERT IGNORE INTO contact_list_members (list_id,contact_id) VALUES (?,?)", [$lid, $nid]);
+            }
             flash('Contact saved.');
             redirect('contacts.php');
         } catch (Throwable $ex) {
-            $err = 'Could not save contact.';
+            $err = 'Could not save contact: ' . $ex->getMessage();
         }
     }
 }
@@ -338,8 +354,8 @@ if ($importSummary): ?>
       <?php foreach ($list as $c): ?>
         <tr id="c-<?= (int) $c['id'] ?>">
           <td class="ck"><input type="checkbox" class="ck-row" value="<?= (int) $c['id'] ?>" onchange="onPick()" aria-label="Select <?= e((string) ($c['name'] ?: 'contact ' . $c['id'])) ?>"></td>
-          <td class="mono"><?= e(function_exists('crm_phone_show') ? crm_phone_show((string) $c['phone_e164']) : '+' . $c['phone_e164']) ?></td>
-          <td><?= e((string) $c['name']) ?: '<span class="text-muted">—</span>' ?></td>
+          <td class="mono"><?= trim((string) $c['phone_e164']) === '' ? '<span class="text-muted">—</span>' : e(function_exists('crm_phone_show') ? crm_phone_show((string) $c['phone_e164']) : '+' . $c['phone_e164']) ?></td>
+          <td><?= e((string) $c['name']) ?: '<span class="text-muted">—</span>' ?><?php if (!empty($c['email'])): ?><div class="text-muted ltr" style="font-size:12px;overflow-wrap:anywhere">✉ <?= e((string) $c['email']) ?></div><?php endif; ?></td>
           <td class="tags-cell"><?= tags_html((string) $c['tags']) ?></td>
           <td>
             <?php if ($c['opt_in_status'] === 'out'): ?>
@@ -375,8 +391,11 @@ if ($importSummary): ?>
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="add_contact">
     <h2>Add Contact</h2>
-    <div class="field"><span class="lbl">Phone Number</span><input type="text" name="phone" placeholder="+20 100 123 4567" required><div class="hint">Include country code. Local numbers use the account default (<?= $country ? '+' . e($country) : 'none set' ?>).</div></div>
+    <div class="field"><span class="lbl">Phone Number</span><input type="text" name="phone" placeholder="+20 100 123 4567"><div class="hint">Include country code. Local numbers use the account default (<?= $country ? '+' . e($country) : 'none set' ?>). Leave empty for an email-only contact.</div></div>
+    <div class="field"><span class="lbl">Email <span class="text-muted">(for email campaigns)</span></span><input type="email" name="email" placeholder="name@company.com" class="ltr"></div>
     <div class="field"><span class="lbl">Name <span class="text-muted">(optional)</span></span><input type="text" name="name"></div>
+    <div class="field"><span class="lbl">Add to list <span class="text-muted">(optional)</span></span>
+      <select name="list_id"><option value="0">— none —</option><?php foreach (db_all("SELECT id, name FROM contact_lists WHERE client_id=? ORDER BY name", [$cid]) as $ll): ?><option value="<?= (int) $ll['id'] ?>"><?= e((string) $ll['name']) ?></option><?php endforeach; ?></select></div>
     <div class="field"><span class="lbl">Tags <span class="text-muted">(optional)</span></span>
       <input type="text" name="tags" list="all-tags" placeholder="hot, new-cairo">
       <div class="hint">Separate with commas. The same tags your automations apply.</div></div>
@@ -395,6 +414,7 @@ if ($importSummary): ?>
     <div class="field"><span class="lbl">Name</span><input type="text" id="e-name" maxlength="150"></div>
     <div class="field" id="e-phone-wrap"><span class="lbl">Phone number</span><input type="text" id="e-phone" placeholder="+20 100 123 4567">
       <div class="hint">Include the country code. Changing it moves this person's conversation to the new number.</div></div>
+    <div class="field"><span class="lbl">Email</span><input type="email" id="e-email" class="ltr" placeholder="name@company.com"></div>
     <div class="field"><span class="lbl">Tags</span><input type="text" id="e-tags" list="all-tags" placeholder="hot, new-cairo"><div class="hint">Separate with commas.</div></div>
     <label class="mod-all" style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="e-optin"> Agreed to receive messages (opted in)</label>
     <div class="field"><span class="lbl">Saved details</span>
@@ -416,7 +436,7 @@ if ($importSummary): ?>
     <input type="hidden" name="action" value="import_csv">
     <h2>Import contacts</h2>
     <p class="text-muted" style="font-size:12.5px;margin-bottom:10px">
-      An Excel (.xlsx) or CSV file, first row = column names. <strong>phone</strong> is required; <strong>name</strong>, <strong>email</strong>,
+      An Excel (.xlsx) or CSV file, first row = column names. <strong>phone</strong> or <strong>email</strong> is required (a row with only an email becomes an email-only contact); <strong>name</strong>, <strong>email</strong>,
       <strong>tags</strong> (comma separated) and <strong>list</strong> are read when present; any other column is kept for personalising messages ({{city}}).
       Local numbers get the account's country code<?= $country ? ' (+' . e($country) . ')' : '' ?>.
     </p>
@@ -599,7 +619,7 @@ async function editContact(id){
   const d = await post({action:'get_contact', id});
   if (!d.ok) return;
   const c = d.contact, g = x => document.getElementById(x);
-  g('e-id').value = c.id; g('e-name').value = c.name; g('e-tags').value = c.tags || ''; g('e-optin').checked = !!c.opt_in;
+  g('e-id').value = c.id; g('e-name').value = c.name; g('e-tags').value = c.tags || ''; g('e-optin').checked = !!c.opt_in; g('e-email').value = c.email || '';
   g('e-phone').value = c.phone ? '+' + c.phone : ''; g('e-phone-wrap').hidden = !!c.phone_locked;
   g('e-attrs').innerHTML = ''; (c.attributes || []).forEach(a => attrRow(a.k, a.v));
   g('e-err').hidden = true; g('m-edit').classList.add('open'); g('e-name').focus();
@@ -608,7 +628,7 @@ async function saveContact(ev){
   ev.preventDefault();
   const g = x => document.getElementById(x);
   const fd = new FormData(); fd.append('ajax','1'); fd.append('csrf_token', CSRF); fd.append('action','edit_contact'); fd.append('id', g('e-id').value);
-  fd.append('name', g('e-name').value); fd.append('tags', g('e-tags').value); if (!g('e-phone-wrap').hidden) fd.append('phone', g('e-phone').value);
+  fd.append('name', g('e-name').value); fd.append('tags', g('e-tags').value); fd.append('email', g('e-email').value); if (!g('e-phone-wrap').hidden) fd.append('phone', g('e-phone').value);
   if (g('e-optin').checked) fd.append('opt_in', '1');
   document.querySelectorAll('#e-attrs > div').forEach(r => { fd.append('attr_k[]', r.querySelector('.ea-k').value); fd.append('attr_v[]', r.querySelector('.ea-v').value); });
   g('e-save').disabled = true;
