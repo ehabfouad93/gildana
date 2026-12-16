@@ -82,11 +82,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'save_google') {
         setting_set('google_client_id', trim((string) ($_POST['google_client_id'] ?? '')));
-        setting_set('google_api_key',   trim((string) ($_POST['google_api_key'] ?? '')));
+        /* The API key: blank keeps it, "-" removes it. Only a real browser key is stored — a password
+           manager filling this field, or the client secret pasted here, made Google answer
+           "The API developer key is invalid" in the sheet picker. */
+        $key = preg_replace('/\s+/', '', (string) ($_POST['google_api_key'] ?? ''));
+        $keyErr = '';
+        if ($key === '-') setting_set('google_api_key', '');
+        elseif ($key !== '' && preg_match('/^AIza[0-9A-Za-z_-]{35}$/', $key)) setting_set('google_api_key', $key);
+        elseif ($key !== '') $keyErr = ' The API key was NOT saved: a Google API key starts with "AIza" and is 39 characters (Credentials → API keys → Show key). The client secret (GOCSPX-…) goes in Client Secret.';
         setting_set('google_meet', !empty($_POST['google_meet']) ? '1' : '0');
         $sec = trim((string) ($_POST['google_client_secret'] ?? ''));
-        if ($sec !== '') setting_set('google_client_secret', encrypt_secret($sec));   // blank = keep
-        flash('Google settings saved.');
+        if ($sec !== '' && str_starts_with($sec, 'AIza')) $keyErr .= ' That Client Secret looks like an API key — not saved; the secret starts with "GOCSPX-".';
+        elseif ($sec !== '') setting_set('google_client_secret', encrypt_secret($sec));   // blank = keep
+        flash('Google settings saved.' . $keyErr, $keyErr !== '' ? 'error' : 'success');
         redirect('settings.php#google');
     }
 
@@ -370,7 +378,12 @@ if ($ok):  ?><div class="alert success"><?= e($ok) ?></div><?php endif; ?>
       <div class="field"><span class="lbl">Client Secret <?= $gCfg['client_secret'] !== '' ? '<span class="pill green" style="margin-inline-start:6px">••• set</span>' : '' ?></span>
         <input type="password" name="google_client_secret" autocomplete="new-password" placeholder="<?= $gCfg['client_secret'] !== '' ? 'Leave blank to keep current' : 'Paste the client secret' ?>"></div>
       <div class="field"><span class="lbl">API key <span class="text-muted">(optional — for the sheet picker)</span></span>
-        <input autocomplete="new-password" type="password" name="google_api_key" value="<?= e($gCfg['api_key']) ?>" placeholder="AIza…"></div>
+        <?php $ak = (string) $gCfg['api_key']; $akOk = (bool) preg_match('/^AIza[0-9A-Za-z_-]{35}$/', $ak); ?>
+        <input type="text" name="google_api_key" autocomplete="off" spellcheck="false" class="ltr mono" data-lpignore="true" data-1p-ignore
+               placeholder="<?= $ak !== '' ? 'Leave blank to keep the saved key · type - to remove it' : 'AIza…' ?>">
+        <div class="hint"><?= $ak === '' ? 'No key saved — the sheet picker will not open.'
+            : ($akOk ? 'Saved key ends in <code>…' . e(substr($ak, -4)) . '</code> — compare with the key in Google Cloud.'
+                     : '<span style="color:var(--danger,#b91c1c)">The saved key is not a Google API key (it should start with AIza and be 39 characters) — paste the right one.</span>') ?></div></div>
     </div>
     <label class="mod-all" style="margin:4px 0 12px"><input type="checkbox" name="google_meet" value="1" <?= google_meet_enabled() ? 'checked' : '' ?>>
       Create Google Meet links for online meetings</label>

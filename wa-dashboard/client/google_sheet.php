@@ -43,6 +43,11 @@ if ($cfg['api_key'] === '') {
     exit('<p style="font:14px system-ui;padding:24px">The sheet picker needs a Google <strong>API key</strong>. '
        . 'Ask ' . e(BRAND_PARENT) . ' to add one in Admin → Settings → Google.</p>');
 }
+if (!preg_match('/^AIza[0-9A-Za-z_-]{35}$/', $cfg['api_key'])) {
+    http_response_code(400);
+    exit('<p style="font:14px system-ui;padding:24px">The Google <strong>API key</strong> saved for the sheet picker is not a valid key '
+       . '(it should start with <code>AIza</code> and be 39 characters). Ask ' . e(BRAND_PARENT) . ' to paste the right one in Admin → Settings → Google.</p>');
+}
 // The token is this client's own and the page is same-origin behind their login; it is scoped
 // to drive.file, so it cannot reach anything they have not chosen here anyway.
 $token = google_access_token($client);
