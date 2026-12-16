@@ -2341,9 +2341,10 @@ async function sxLive(){
   const d=await (await fetch(location.href,{method:'POST',body:fd})).json().catch(()=>({ok:false,error:'No answer.'}));
   if(!d.ok){ box.innerHTML='<span class="muted">'+esc(d.error||'')+'</span>'; return; }
   const L=(d.last && !Array.isArray(d.last)) ? d.last : {};      // nothing written yet comes back as []
-  box.innerHTML=(typeof L.at==='string'?(L.ok?`<div class="sx-ok">✓ Last row written ${esc(L.at)}</div>`:`<div class="sx-bad">✕ Last write failed ${esc(L.at)}: ${esc(L.error||'')}${d.hint?'<br><b>'+esc(d.hint)+'</b>':''}</div>`):'<div class="muted">Nothing written yet.</div>')
+  const by={automation:'by the automation',button:'by hand (Write past conversations)','safety net':'by the background check'}[L.by]||'';
+  box.innerHTML=(typeof L.at==='string'?(L.ok?`<div class="sx-ok">✓ Last row written ${esc(L.at)}${by?' — '+by:''}</div>`:`<div class="sx-bad">✕ Last write failed ${esc(L.at)}: ${esc(L.error||'')}${d.hint?'<br><b>'+esc(d.hint)+'</b>':''}</div>`):'<div class="muted">Nothing written yet.</div>')
     +`<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm" id="sx-back" ${d.pending?'':'disabled'}>⤓ Write past conversations (${d.pending})</button>`
-    +`<span class="muted" style="font-size:11.5px">Everyone this automation talked to who is not in the sheet yet — each once.</span></div>`;
+    +`<span class="muted" style="font-size:11.5px">Everyone this automation talked to who is not in the sheet yet — each once. Rows are also written automatically: when a conversation reaches this step, and in the background for anyone missed (after they finish, or 30 minutes quiet).</span></div>`;
   const b=document.getElementById('sx-back');
   if(b) b.onclick=async()=>{
     if(!confirm('Write '+d.pending+' past conversation(s) into “'+(current.config.sheet_name||'the sheet')+'”?')) return;

@@ -482,6 +482,14 @@ try {
             if (!function_exists('social_sync_due')) require_once __DIR__ . '/../includes/social_sync.php';
             $socialIn = social_sync_due((int) config('social_sync_seconds', 120));
             // AI agents' live knowledge (Sheets, Docs, files, pages): read again when due.
+            // "Write to Google Sheet": anyone an automation talked to who is not in its sheet yet (every 3 min).
+            try {
+                if ((int) db_val("SELECT COUNT(*) FROM app_settings WHERE k='sheet_tick_at' AND v > ?", [(string) (time() - 180)]) === 0) {
+                    db_run("INSERT INTO app_settings (k,v,updated_at) VALUES ('sheet_tick_at',?,NOW()) ON DUPLICATE KEY UPDATE v=VALUES(v), updated_at=NOW()", [(string) time()]);
+                    $sheetRows = auto_sheet_tick();
+                    if ($sheetRows) out('Google Sheets: ' . $sheetRows . ' row(s) written by the background check.');
+                }
+            } catch (Throwable $e) { out('Google Sheets: ' . $e->getMessage()); }
             try { require_once __DIR__ . '/../includes/kb_sources.php'; kb_tick(); }
             catch (Throwable $e) { out('Knowledge sources: ' . $e->getMessage()); }
             // Campaign labels: re-read each account's ads every few hours, and retry failed campaign replies once.

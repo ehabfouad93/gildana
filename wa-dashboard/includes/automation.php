@@ -721,12 +721,12 @@ function auto_sheet_row(array $run, array $contact, array $ctx, array $fields, ?
 }
 
 /** The last write of a sheet step, for its panel: ['ok', 'at', 'error']. */
-function auto_sheet_status(int $flowId, string $dest, ?bool $ok = null, string $error = ''): array
+function auto_sheet_status(int $flowId, string $dest, ?bool $ok = null, string $error = '', string $by = 'automation'): array
 {
     $k = 'sheet_status_' . $flowId . '_' . $dest;
     if ($ok !== null) {
         try { db_run("INSERT INTO app_settings (k,v,updated_at) VALUES (?,?,NOW()) ON DUPLICATE KEY UPDATE v=VALUES(v), updated_at=NOW()",
-                     [$k, json_encode(['ok' => $ok, 'at' => date('Y-m-d H:i'), 'error' => mb_substr($error, 0, 400)])]); } catch (Throwable $e) {}
+                     [$k, json_encode(['ok' => $ok, 'at' => date('Y-m-d H:i'), 'error' => mb_substr($error, 0, 400), 'by' => $by])]); } catch (Throwable $e) {}
     }
     $v = json_decode((string) db_val("SELECT v FROM app_settings WHERE k=?", [$k]), true);
     return is_array($v) ? $v : [];
@@ -749,7 +749,7 @@ function auto_sheet_explain(string $err): string
  * oldest first, in batches — each marked once written, so pressing it twice adds nobody twice.
  * Returns ['ok', 'written', 'left', 'error'].
  */
-function auto_sheet_backfill(array $client, array $flow, array $step, int $max = 2000): array
+function auto_sheet_backfill(array $client, array $flow, array $step, int $max = 2000, ?callable $only = null, string $by = 'button'): array
 {
     require_once __DIR__ . '/google.php';
     $cfg = auto_cfg($step);
@@ -763,13 +763,14 @@ function auto_sheet_backfill(array $client, array $flow, array $step, int $max =
     foreach ($runs as $r) {
         $ctx = json_decode((string) ($r['context'] ?? ''), true) ?: [];
         if (!empty($ctx['sheet_written'][$sid])) continue;
+        if ($only && !$only($r, $ctx)) continue;
         $todo[] = [$r, $ctx];
     }
     $written = 0;
     foreach (array_chunk(array_slice($todo, 0, $max), 500) as $batch) {
         $rows = array_map(fn($x) => auto_sheet_row($x[0], $x[0], $x[1], $fields, date('Y-m-d H:i', strtotime((string) $x[0]['created_at']) ?: time())), $batch);
         $res = google_sheet_append($client, $sheetId, (string) ($cfg['sheet_tab'] ?? ''), $fields, $rows);
-        auto_sheet_status((int) $flow['id'], $sid, !empty($res['ok']), (string) ($res['error'] ?? ''));
+        auto_sheet_status((int) $flow['id'], $sid, !empty($res['ok']), (string) ($res['error'] ?? ''), $by);
         if (empty($res['ok'])) return ['ok' => false, 'written' => $written, 'left' => count($todo) - $written, 'error' => (string) $res['error']];
         foreach ($batch as [$r, $ctx]) {
             $ctx['sheet_written'][$sid] = date('Y-m-d H:i:s');
@@ -778,6 +779,34 @@ function auto_sheet_backfill(array $client, array $flow, array $step, int $max =
         $written += count($batch);
     }
     return ['ok' => true, 'written' => $written, 'left' => count($todo) - $written, 'error' => ''];
+}
+
+/**
+ * The worker's safety net: in every active automation with a "Write to Google Sheet" step, any
+ * conversation of the last 7 days that is not in that sheet yet — finished, stopped, or quiet for
+ * 30 minutes — is written, with the answers it has. A conversation that passes the step is written
+ * there and then; this catches the rest (another branch, an answer never given, a failed write).
+ */
+function auto_sheet_tick(int $maxRows = 500): int
+{
+    $n = 0;
+    $steps = db_all("SELECT s.* FROM flow_steps s JOIN flows f ON f.id=s.flow_id AND f.status='active'
+                       JOIN clients c ON c.id=f.client_id AND c.status='active'
+                      WHERE s.type='sheet_export' AND s.config LIKE '%sheet_id%'");
+    $cut = time() - 1800; $since = time() - 7 * 86400;
+    foreach ($steps as $st) {
+        if ($n >= $maxRows) break;
+        $flow = db_row("SELECT * FROM flows WHERE id=?", [(int) $st['flow_id']]);
+        $client = db_row("SELECT * FROM clients WHERE id=?", [(int) $st['client_id']]);
+        if (!$flow || !$client || trim((string) (auto_cfg($st)['sheet_id'] ?? '')) === '') continue;
+        $r = auto_sheet_backfill($client, $flow, $st, $maxRows - $n, function (array $run) use ($cut, $since): bool {
+            $created = strtotime((string) $run['created_at']) ?: 0; $upd = strtotime((string) ($run['updated_at'] ?? $run['created_at'])) ?: 0;
+            if ($created < $since) return false;
+            return in_array($run['status'], ['completed', 'stopped', 'blocked', 'failed'], true) || $upd < $cut;
+        }, 'safety net');
+        $n += (int) $r['written'];
+    }
+    return $n;
 }
 
 /** How many of this automation's conversations are not in the step's sheet yet. */
