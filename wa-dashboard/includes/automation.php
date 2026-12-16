@@ -664,6 +664,8 @@ function auto_sheet_export(array $client, array $run, array $step, array $contac
     $sheetId = trim((string) ($cfg['sheet_id'] ?? ''));
     if ($sheetId === '') return;
     $dest = auto_sheet_dest($cfg); $fid = (int) $run['flow_id'];
+    $ctx['sheet_reached'][$dest] = date('Y-m-d H:i:s');          // "who reaches this step" — kept even if the write fails
+    if (!auto_sheet_wanted($cfg, $ctx)) return;                   // only people who tapped the chosen buttons
 
     require_once __DIR__ . '/google.php';
     if (!google_connected($client)) { $ctx['sheet_error'] = 'Google account disconnected.'; auto_sheet_status($fid, $dest, false, $ctx['sheet_error']); return; }
@@ -679,6 +681,28 @@ function auto_sheet_export(array $client, array $run, array $step, array $contac
         $ctx['sheet_written'][$dest] = date('Y-m-d H:i:s');   // so "Write past conversations" skips them
     }
     auto_sheet_status($fid, $dest, !empty($r['ok']), (string) ($r['error'] ?? ''));
+}
+
+/**
+ * Who goes in the sheet (the step's "Who to write"):
+ *   reached — the people whose conversation reaches this step (default);
+ *   all     — everyone this automation talked to;
+ *   button  — only people who tapped one of the chosen buttons, anywhere in the automation.
+ */
+function auto_sheet_wanted(array $cfg, array $ctx): bool
+{
+    $dest = auto_sheet_dest($cfg);
+    switch ((string) ($cfg['who'] ?? 'reached')) {
+        case 'all': return true;
+        case 'button':
+            $want = array_map(fn($b) => mb_strtolower(trim((string) $b)), (array) ($cfg['buttons'] ?? []));
+            if (!$want) return false;
+            foreach ((array) ($ctx['transcript'] ?? []) as $t) {
+                if (($t['role'] ?? '') === 'user' && in_array(mb_strtolower(trim((string) ($t['text'] ?? ''))), $want, true)) return true;
+            }
+            return false;
+        default: return !empty($ctx['sheet_reached'][$dest]) || !empty($ctx['sheet_written'][$dest]);
+    }
 }
 
 /** Where a sheet step writes (spreadsheet + tab): its marks survive a save, which re-creates the steps. */
@@ -763,6 +787,7 @@ function auto_sheet_backfill(array $client, array $flow, array $step, int $max =
     foreach ($runs as $r) {
         $ctx = json_decode((string) ($r['context'] ?? ''), true) ?: [];
         if (!empty($ctx['sheet_written'][$sid])) continue;
+        if (!auto_sheet_wanted($cfg, $ctx)) continue;
         if ($only && !$only($r, $ctx)) continue;
         $todo[] = [$r, $ctx];
     }
@@ -783,9 +808,10 @@ function auto_sheet_backfill(array $client, array $flow, array $step, int $max =
 
 /**
  * The worker's safety net: in every active automation with a "Write to Google Sheet" step, any
- * conversation of the last 7 days that is not in that sheet yet — finished, stopped, or quiet for
- * 30 minutes — is written, with the answers it has. A conversation that passes the step is written
- * there and then; this catches the rest (another branch, an answer never given, a failed write).
+ * conversation of the last 7 days that belongs in that sheet (the step's "Who to write") and is not
+ * there yet — finished, stopped, or quiet for 30 minutes — is written, with the answers it has.
+ * A conversation that passes the step is written there and then; this catches the rest (a failed
+ * write, a button tapped elsewhere in the automation, or everyone when "everyone" is chosen).
  */
 function auto_sheet_tick(int $maxRows = 500): int
 {
@@ -812,10 +838,10 @@ function auto_sheet_tick(int $maxRows = 500): int
 /** How many of this automation's conversations are not in the step's sheet yet. */
 function auto_sheet_pending(array $flow, array $step): int
 {
-    $n = 0; $dest = auto_sheet_dest(auto_cfg($step));
+    $cfg = auto_cfg($step); $n = 0; $dest = auto_sheet_dest($cfg);
     foreach (db_all("SELECT context FROM flow_runs WHERE flow_id=?", [(int) $flow['id']]) as $r) {
         $ctx = json_decode((string) ($r['context'] ?? ''), true) ?: [];
-        if (empty($ctx['sheet_written'][$dest])) $n++;
+        if (empty($ctx['sheet_written'][$dest]) && auto_sheet_wanted($cfg, $ctx)) $n++;
     }
     return $n;
 }
