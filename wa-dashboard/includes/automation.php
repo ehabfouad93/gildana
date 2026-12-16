@@ -666,18 +666,20 @@ function auto_sheet_export(array $client, array $run, array $step, array $contac
     $dest = auto_sheet_dest($cfg); $fid = (int) $run['flow_id'];
     $ctx['sheet_reached'][$dest] = date('Y-m-d H:i:s');          // "who reaches this step" — kept even if the write fails
     if (!auto_sheet_wanted($cfg, $ctx)) return;                   // only people who tapped the chosen buttons
+    if (!auto_sheet_auto($cfg)) return;                           // "Write automatically" is off: the button writes them
 
     require_once __DIR__ . '/google.php';
-    if (!google_connected($client)) { $ctx['sheet_error'] = 'Google account disconnected.'; auto_sheet_status($fid, $dest, false, $ctx['sheet_error']); return; }
+    if (!google_connected($client)) { $ctx['sheet_error'] = 'Google account disconnected.'; $ctx['sheet_failed'][$dest] = $ctx['sheet_error']; auto_sheet_status($fid, $dest, false, $ctx['sheet_error']); return; }
 
     $fields = auto_sheet_fields($cfg);
     $row = auto_sheet_row($run, $contact, $ctx, $fields);
     $r = google_sheet_append($client, $sheetId, (string) ($cfg['sheet_tab'] ?? ''), $fields, [$row]);
     if (empty($r['ok'])) {
         $ctx['sheet_error'] = (string) $r['error'];
+        $ctx['sheet_failed'][$dest] = (string) $r['error'];
         error_log('sheet_export flow ' . (int) $run['flow_id'] . ': ' . $r['error']);
     } else {
-        unset($ctx['sheet_error']);
+        unset($ctx['sheet_error'], $ctx['sheet_failed'][$dest]);
         $ctx['sheet_written'][$dest] = date('Y-m-d H:i:s');   // so "Write past conversations" skips them
     }
     auto_sheet_status($fid, $dest, !empty($r['ok']), (string) ($r['error'] ?? ''));
@@ -701,10 +703,17 @@ function auto_sheet_wanted(array $cfg, array $ctx): bool
                 if (($t['role'] ?? '') === 'user' && in_array(mb_strtolower(trim((string) ($t['text'] ?? ''))), $want, true)) return true;
             }
             return false;
-        // Reached it: marked when the step ran — or, for conversations from before that mark, a
-        // sheet write that failed (the step ran, Google refused).
-        default: return !empty($ctx['sheet_reached'][$dest]) || !empty($ctx['sheet_written'][$dest]) || !empty($ctx['sheet_error']);
+        // Reached it: marked when the step ran (per sheet, so two sheet steps never mix). A conversation
+        // from before those marks whose sheet write failed counts too — only when it has no marks at all.
+        default: return !empty($ctx['sheet_reached'][$dest]) || !empty($ctx['sheet_written'][$dest]) || !empty($ctx['sheet_failed'][$dest])
+                     || (empty($ctx['sheet_reached']) && !empty($ctx['sheet_error']));
     }
+}
+
+/** "Write automatically" (on unless switched off): the step and the background check write; off — only the button. */
+function auto_sheet_auto(array $cfg): bool
+{
+    return !array_key_exists('auto', $cfg) || !empty($cfg['auto']);
 }
 
 /** Where a sheet step writes (spreadsheet + tab): its marks survive a save, which re-creates the steps. */
@@ -826,7 +835,7 @@ function auto_sheet_tick(int $maxRows = 500): int
         if ($n >= $maxRows) break;
         $flow = db_row("SELECT * FROM flows WHERE id=?", [(int) $st['flow_id']]);
         $client = db_row("SELECT * FROM clients WHERE id=?", [(int) $st['client_id']]);
-        if (!$flow || !$client || trim((string) (auto_cfg($st)['sheet_id'] ?? '')) === '') continue;
+        if (!$flow || !$client || trim((string) (auto_cfg($st)['sheet_id'] ?? '')) === '' || !auto_sheet_auto(auto_cfg($st))) continue;
         $r = auto_sheet_backfill($client, $flow, $st, $maxRows - $n, function (array $run) use ($cut, $since): bool {
             $created = strtotime((string) $run['created_at']) ?: 0; $upd = strtotime((string) ($run['updated_at'] ?? $run['created_at'])) ?: 0;
             if ($created < $since) return false;
@@ -835,6 +844,18 @@ function auto_sheet_tick(int $maxRows = 500): int
         $n += (int) $r['written'];
     }
     return $n;
+}
+
+/** For the step's panel: how many are in its sheet, and how many belong there but are not yet. */
+function auto_sheet_counts(array $flow, array $step): array
+{
+    $cfg = auto_cfg($step); $dest = auto_sheet_dest($cfg); $w = $p = 0;
+    foreach (db_all("SELECT context FROM flow_runs WHERE flow_id=?", [(int) $flow['id']]) as $r) {
+        $ctx = json_decode((string) ($r['context'] ?? ''), true) ?: [];
+        if (!empty($ctx['sheet_written'][$dest])) $w++;
+        elseif (auto_sheet_wanted($cfg, $ctx)) $p++;
+    }
+    return ['written' => $w, 'pending' => $p];
 }
 
 /** How many of this automation's conversations are not in the step's sheet yet. */

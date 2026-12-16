@@ -44,11 +44,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), 
         @set_time_limit(300);
         $r = auto_sheet_backfill($CLIENT, $flow, $st);
         $r['hint'] = $r['ok'] ? '' : auto_sheet_explain($r['error']);
-        json_out($r + ['pending' => auto_sheet_pending($flow, $st)]);
+        json_out($r + auto_sheet_counts($flow, $st));
     }
     $last = auto_sheet_status($id, auto_sheet_dest(auto_cfg($st)));
     json_out(['ok' => true, 'last' => $last, 'hint' => !empty($last) && empty($last['ok']) ? auto_sheet_explain((string) ($last['error'] ?? '')) : '',
-              'pending' => auto_sheet_pending($flow, $st)]);
+              'auto' => auto_sheet_auto(auto_cfg($st))] + auto_sheet_counts($flow, $st));
 }
 
 /* ── AJAX: what does this flow do, and what's wrong with it? ── */
@@ -290,7 +290,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
                     $cfg = ['sheet_id' => trim((string) ($c['sheet_id'] ?? '')), 'sheet_name' => (string) ($c['sheet_name'] ?? ''),
                             'sheet_tab' => (string) ($c['sheet_tab'] ?? ''), 'fields' => array_values(array_unique(array_filter(array_map(fn($f) => is_string($f) ? mb_substr(trim($f), 0, 60) : '', (array) ($c['fields'] ?? []))))),
                             'who' => in_array(($c['who'] ?? ''), ['reached', 'all', 'button'], true) ? $c['who'] : 'reached',
-                            'buttons' => array_values(array_unique(array_filter(array_map(fn($b) => is_string($b) ? mb_substr(trim($b), 0, 60) : '', (array) ($c['buttons'] ?? [])))))];
+                            'buttons' => array_values(array_unique(array_filter(array_map(fn($b) => is_string($b) ? mb_substr(trim($b), 0, 60) : '', (array) ($c['buttons'] ?? []))))),
+                            'auto' => !array_key_exists('auto', $c) || !empty($c['auto'])];
                     $next = $R($out['next'] ?? null); break;
                 case 'buttons':
                     $btns = [];
@@ -487,7 +488,7 @@ function automation_graph_for_editor(int $id): array
                     'sheet_id' => $c['sheet_id'] ?? '', 'sheet_name' => $c['sheet_name'] ?? '', 'sheet_tab' => $c['sheet_tab'] ?? '', 'to_crm' => !empty($c['to_crm']),
                     'webhook_url' => $c['webhook_url'] ?? '', 'emails' => $c['emails'] ?? '', 'secret' => $c['secret'] ?? ''];
                 $node['outputs']['next'] = $tid($s['next_step_id']); break;
-            case 'sheet_export': $node['config'] = ['sheet_id' => $c['sheet_id'] ?? '', 'sheet_name' => $c['sheet_name'] ?? '', 'sheet_tab' => $c['sheet_tab'] ?? '', 'fields' => $c['fields'] ?? ['date','phone','name','last_reply','score','grade'], 'who' => $c['who'] ?? 'reached', 'buttons' => $c['buttons'] ?? []]; $node['outputs']['next'] = $tid($s['next_step_id']); break;
+            case 'sheet_export': $node['config'] = ['sheet_id' => $c['sheet_id'] ?? '', 'sheet_name' => $c['sheet_name'] ?? '', 'sheet_tab' => $c['sheet_tab'] ?? '', 'fields' => $c['fields'] ?? ['date','phone','name','last_reply','score','grade'], 'who' => $c['who'] ?? 'reached', 'buttons' => $c['buttons'] ?? [], 'auto' => !array_key_exists('auto', $c) || !empty($c['auto'])]; $node['outputs']['next'] = $tid($s['next_step_id']); break;
             case 'buttons':
                 $node['config'] = ['body' => $c['body'] ?? '', 'image' => $c['image'] ?? '', 'save_as' => $c['save_as'] ?? '', 'buttons' => array_map(fn($b) => ['title' => $b['title'] ?? '', 'points' => (int) ($b['points'] ?? 0)], (array) ($c['buttons'] ?? []))];
                 foreach ((array) ($c['buttons'] ?? []) as $bi => $b) $node['outputs']['b' . $bi] = $tid($b['next_step_id'] ?? null);
@@ -1296,7 +1297,8 @@ function summary(n){
     case 'export': { const to=[c.to_sheet&&'Sheet',c.to_crm&&'CRM',c.webhook_url&&'webhook',c.emails&&'email'].filter(Boolean);
       return '📤 '+(to.length?to.join(' · '):'<span class="muted">choose where it goes</span>')+'<div class="muted" style="margin-top:4px">'+(c.fields||[]).length+' fields</div>'; }
     case 'sheet_export': return '📊 '+(c.sheet_id?esc(c.sheet_name||'sheet')+(c.sheet_tab?' → '+esc(c.sheet_tab):''):'<span class="muted">choose a sheet</span>')
-      +(c.who==='all'?'<div class="muted" style="margin-top:4px">everyone</div>':c.who==='button'?'<div class="muted" style="margin-top:4px">tapped: '+esc((c.buttons||[]).join(', ')||'—')+'</div>':'');
+      +(c.who==='all'?'<div class="muted" style="margin-top:4px">everyone</div>':c.who==='button'?'<div class="muted" style="margin-top:4px">tapped: '+esc((c.buttons||[]).join(', ')||'—')+'</div>':'')
+      +(c.auto===false?'<div class="muted" style="margin-top:4px">⏸ by hand only</div>':'');
   }
   return '';
 }
@@ -1794,6 +1796,8 @@ function cfgForm(n){ const c=n.config;
            <label style="display:flex;gap:6px;font-weight:normal;align-items:center"><input type="radio" name="sx-who" value="button" ${c.who==='button'?'checked':''} style="width:auto">Only people who tapped a button I choose</label>
            <div id="sx-btns" style="margin:2px 0 4px 22px" ${c.who==='button'?'':'hidden'}>${sxButtonChoices(c)}</div>
            <label style="display:flex;gap:6px;font-weight:normal;align-items:center"><input type="radio" name="sx-who" value="all" ${c.who==='all'?'checked':''} style="width:auto">Everyone this automation talks to</label>`
+        + `<label style="display:flex;gap:6px;align-items:center;margin-top:10px;font-weight:600"><input type="checkbox" id="sx-auto" ${c.auto===false?'':'checked'} style="width:auto">Write automatically</label>
+           <div class="hint" style="margin-top:0">On: each person is written when they reach this step, and the background check adds anyone missed. Off: nothing is written until you press “Write past conversations”.</div>`
         + `<label style="margin-top:6px"><span class="lbl">Also write a saved answer</span><div style="display:flex;gap:6px"><input id="sx-extra" placeholder="e.g. budget — a question's “Save answer as”" style="flex:1"><button type="button" class="btn btn-ghost btn-sm" onclick="sxAddField()">Add</button></div></label>`
         + `<div class="hint">Written in this order. The header row is created automatically if the tab is empty.</div>`
         + `<div id="sx-live" class="sx-live" data-step="${esc(String(current&&current.id||''))}"><span class="muted">Checking the last write…</span></div>`; }
@@ -2094,6 +2098,8 @@ function bindCfg(){
     document.querySelectorAll('#cfg-body input[name=sx-who]').forEach(r=>r.addEventListener('change',()=>{
       current.config.who=r.value; const b=document.getElementById('sx-btns'); if(b) b.hidden=r.value!=='button'; renderKeepPanel(false);
     }));
+    const sxa=document.getElementById('sx-auto');
+    if(sxa) sxa.addEventListener('change',()=>{ current.config.auto=sxa.checked; renderKeepPanel(false); });
     document.querySelectorAll('#cfg-body .sxb').forEach(cb=>cb.addEventListener('change',()=>{
       current.config.buttons=[...document.querySelectorAll('#cfg-body .sxb:checked')].map(x=>x.value); renderKeepPanel(false);
     }));
@@ -2369,6 +2375,7 @@ async function sxLive(){
   const L=(d.last && !Array.isArray(d.last)) ? d.last : {};      // nothing written yet comes back as []
   const by={automation:'by the automation',button:'by hand (Write past conversations)','safety net':'by the background check'}[L.by]||'';
   box.innerHTML=(typeof L.at==='string'?(L.ok?`<div class="sx-ok">✓ Last row written ${esc(L.at)}${by?' — '+by:''}</div>`:`<div class="sx-bad">✕ Last write failed ${esc(L.at)}: ${esc(L.error||'')}${d.hint?'<br><b>'+esc(d.hint)+'</b>':''}</div>`):'<div class="muted">Nothing written yet.</div>')
+    +`<div class="sx-counts"><span class="sx-ok">✓ ${(d.written||0).toLocaleString()} in the sheet</span> · <span class="${d.pending?'sx-bad':'muted'}">${(d.pending||0).toLocaleString()} not yet</span>${d.auto===false?' · <span class="muted">writing automatically is off</span>':''}</div>`
     +`<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm" id="sx-back" ${d.pending?'':'disabled'}>⤓ Write past conversations (${d.pending})</button>`
     +`<span class="muted" style="font-size:11.5px">Everyone this automation talked to who is not in the sheet yet — each once. Rows are also written automatically, following “Who to write”: when a conversation reaches this step, and in the background for anyone missed (after they finish, or 30 minutes quiet). Save after changing who.</span></div>`;
   const b=document.getElementById('sx-back');
@@ -2524,6 +2531,7 @@ setTimeout(() => { window.dispatchEvent(new Event('resize')); zoomFit(); }, 50);
 .sx-live{margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
 .sx-live .sx-ok{color:var(--tint-green-ink,#166534)}
 .sx-live .sx-bad{color:var(--danger,#b91c1c)}
+.sx-live .sx-counts{margin-top:6px;font-weight:600}
   .adp-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 8px}
   .adp-chosen{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
   .adp-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 6px 4px 10px;font-size:12.5px;background:var(--white)}
