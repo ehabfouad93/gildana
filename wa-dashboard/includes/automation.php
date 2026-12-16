@@ -889,6 +889,36 @@ function auto_sheet_tick(int $maxRows = 500): int
     return $n;
 }
 
+/**
+ * "Sync again": empty the step's tab and write everyone who belongs in it again, from the start,
+ * with the current columns. Their "written" marks for this sheet are cleared first, so the rows
+ * are the conversations as they are now. Returns ['ok', 'written', 'left', 'error'].
+ */
+function auto_sheet_resync(array $client, array $flow, array $step): array
+{
+    require_once __DIR__ . '/google.php';
+    $cfg = auto_cfg($step);
+    $sheetId = trim((string) ($cfg['sheet_id'] ?? ''));
+    if ($sheetId === '') return ['ok' => false, 'written' => 0, 'left' => 0, 'error' => 'Choose a spreadsheet in this step first, and Save.'];
+    if (!google_connected($client)) return ['ok' => false, 'written' => 0, 'left' => 0, 'error' => 'Connect Google first (Settings → Google Sheets).'];
+    $c = google_sheet_clear($client, $sheetId, (string) ($cfg['sheet_tab'] ?? ''));
+    if (!$c['ok']) return ['ok' => false, 'written' => 0, 'left' => 0, 'error' => $c['error']];
+    $dest = auto_sheet_dest($cfg);
+    foreach (db_all("SELECT id, context FROM flow_runs WHERE flow_id=?", [(int) $flow['id']]) as $r) {
+        $ctx = json_decode((string) ($r['context'] ?? ''), true) ?: [];
+        if (empty($ctx['sheet_written'][$dest])) continue;
+        unset($ctx['sheet_written'][$dest]);
+        db_run("UPDATE flow_runs SET context=? WHERE id=?", [json_encode($ctx, JSON_UNESCAPED_UNICODE), (int) $r['id']]);
+    }
+    $total = 0; $last = ['ok' => true, 'left' => 0, 'error' => ''];
+    for ($i = 0; $i < 10; $i++) {                                  // up to 20,000 rows in one press
+        $last = auto_sheet_backfill($client, $flow, $step, 2000, null, 'sync again');
+        $total += (int) $last['written'];
+        if (!$last['ok'] || (int) $last['left'] === 0 || (int) $last['written'] === 0) break;
+    }
+    return ['ok' => (bool) $last['ok'], 'written' => $total, 'left' => (int) $last['left'], 'error' => (string) $last['error']];
+}
+
 /** For the step's panel: how many are in its sheet, and how many belong there but are not yet. */
 function auto_sheet_counts(array $flow, array $step): array
 {

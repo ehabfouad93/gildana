@@ -286,6 +286,13 @@ function google_sheet_append(array $client, string $spreadsheetId, string $tab, 
     return ['ok' => true, 'appended' => count($rows), 'error' => ''];
 }
 
+/** Empty a tab's cells (its formatting stays), before writing it again from the start. */
+function google_sheet_clear(array $client, string $spreadsheetId, string $tab): array
+{
+    $r = google_sheets_call($client, 'POST', '/' . rawurlencode($spreadsheetId) . '/values/' . rawurlencode(google_range($tab, 'A1:ZZ')) . ':clear', ['json' => new stdClass()]);
+    return $r['error'] !== '' ? ['ok' => false, 'error' => $r['error']] : ['ok' => true, 'error' => ''];
+}
+
 /* ── Calendar: a Google Meet link for an online meeting ── */
 
 /**

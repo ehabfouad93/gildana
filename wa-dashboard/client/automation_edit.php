@@ -35,10 +35,17 @@ if (($_GET['adp'] ?? '') !== '') {
 }
 
 /* ── AJAX: a "Write to Google Sheet" step — its last write, and writing past conversations ── */
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), ['sheet_status', 'sheet_backfill'], true)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array(($_POST['action'] ?? ''), ['sheet_status', 'sheet_backfill', 'sheet_resync'], true)) {
     verify_csrf();
     $st = db_row("SELECT * FROM flow_steps WHERE id=? AND flow_id=? AND type='sheet_export'", [(int) ($_POST['step'] ?? 0), $id]);
     if (!$st) json_out(['ok' => false, 'error' => 'Save the automation first, then try again.']);
+    if ($_POST['action'] === 'sheet_resync') {
+        if (!can_write()) json_out(['ok' => false, 'error' => 'You can only view automations.']);
+        @set_time_limit(600);
+        $r = auto_sheet_resync($CLIENT, $flow, $st);
+        $r['hint'] = $r['ok'] ? '' : auto_sheet_explain($r['error']);
+        json_out($r + auto_sheet_counts($flow, $st));
+    }
     if ($_POST['action'] === 'sheet_backfill') {
         if (!can_write()) json_out(['ok' => false, 'error' => 'You can only view automations.']);
         @set_time_limit(300);
@@ -2393,11 +2400,14 @@ async function sxLive(){
   const d=await (await fetch(location.href,{method:'POST',body:fd})).json().catch(()=>({ok:false,error:'No answer.'}));
   if(!d.ok){ box.innerHTML='<span class="muted">'+esc(d.error||'')+'</span>'; return; }
   const L=(d.last && !Array.isArray(d.last)) ? d.last : {};      // nothing written yet comes back as []
-  const by={automation:'by the automation',button:'by hand (Write past conversations)','safety net':'by the background check'}[L.by]||'';
+  const by={automation:'by the automation',button:'by hand (Write past conversations)','safety net':'by the background check','sync again':'by Sync again'}[L.by]||'';
   box.innerHTML=(typeof L.at==='string'?(L.ok?`<div class="sx-ok">✓ Last row written ${esc(L.at)}${by?' — '+by:''}</div>`:`<div class="sx-bad">✕ Last write failed ${esc(L.at)}: ${esc(L.error||'')}${d.hint?'<br><b>'+esc(d.hint)+'</b>':''}</div>`):'<div class="muted">Nothing written yet.</div>')
     +`<div class="sx-counts"><span class="sx-ok">✓ ${(d.written||0).toLocaleString()} in the sheet</span> · <span class="${d.pending?'sx-bad':'muted'}">${(d.pending||0).toLocaleString()} not yet</span>${d.auto===false?' · <span class="muted">writing automatically is off</span>':''}</div>`
-    +`<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="btn btn-ghost btn-sm" id="sx-back" ${d.pending?'':'disabled'}>⤓ Write past conversations (${d.pending})</button>`
-    +`<span class="muted" style="font-size:11.5px">Everyone this automation talked to who is not in the sheet yet — each once. Rows are also written automatically, following “Who to write”: when a conversation reaches this step, and in the background for anyone missed (after they finish, or 30 minutes quiet). Save after changing who.</span></div>`;
+    +`<div class="sx-acts"><button type="button" class="btn btn-ghost btn-sm" id="sx-back" ${d.pending?'':'disabled'}>⤓ Write past conversations (${d.pending})</button>`
+    +`<span class="muted">Everyone who is not in the sheet yet — each once.</span>`
+    +`<button type="button" class="btn btn-ghost btn-sm" id="sx-resync" ${(d.written||d.pending)?'':'disabled'}>↻ Sync again — rewrite the sheet</button>`
+    +`<span class="muted">Empties the tab and writes everyone again, as they are now and with the current columns — after adding columns, or if rows were deleted.</span></div>`
+    +`<div class="muted" style="font-size:11.5px;margin-top:8px">Rows are also written automatically, following “Who to write”: when a conversation reaches this step, and in the background for anyone missed (after they finish, or 30 minutes quiet). Save after changing who.</div>`;
   const b=document.getElementById('sx-back');
   if(b) b.onclick=async()=>{
     if(!confirm('Write '+d.pending+' past conversation(s) into “'+(current.config.sheet_name||'the sheet')+'”?')) return;
@@ -2405,6 +2415,16 @@ async function sxLive(){
     const f2=new FormData(); f2.append('action','sheet_backfill'); f2.append('step',sid); f2.append('csrf_token',CSRF);
     const r=await (await fetch(location.href,{method:'POST',body:f2})).json().catch(()=>({ok:false,error:'No answer.'}));
     alert(r.ok?('✓ Wrote '+r.written+' row(s).'+(r.left?' '+r.left+' left — press again.':'')):('✕ '+(r.error||'Failed')+(r.hint?'\n\n'+r.hint:'')+(r.written?'\n\n'+r.written+' were written before it stopped.':'')));
+    sxLive();
+  };
+  const rs=document.getElementById('sx-resync');
+  if(rs) rs.onclick=async()=>{
+    const tab=current.config.sheet_tab||'the tab';
+    if(!confirm('Sync again?\n\nThis EMPTIES “'+tab+'” in “'+(current.config.sheet_name||'the spreadsheet')+'” — including anything you typed there by hand — and writes everyone who belongs in it again ('+((d.written||0)+(d.pending||0))+' people).')) return;
+    rs.disabled=true; rs.textContent='Syncing…';
+    const f3=new FormData(); f3.append('action','sheet_resync'); f3.append('step',sid); f3.append('csrf_token',CSRF);
+    const r=await (await fetch(location.href,{method:'POST',body:f3})).json().catch(()=>({ok:false,error:'No answer.'}));
+    alert(r.ok?('✓ The sheet was emptied and '+r.written+' row(s) written again.'+(r.left?' '+r.left+' left — press Write past conversations.':'')):('✕ '+(r.error||'Failed')+(r.hint?'\n\n'+r.hint:'')));
     sxLive();
   };
 }
@@ -2552,6 +2572,8 @@ setTimeout(() => { window.dispatchEvent(new Event('resize')); zoomFit(); }, 50);
 .sx-live .sx-ok{color:var(--tint-green-ink,#166534)}
 .sx-live .sx-bad{color:var(--danger,#b91c1c)}
 .sx-live .sx-counts{margin-top:6px;font-weight:600}
+.sx-live .sx-acts{margin-top:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.sx-live .sx-acts .muted{font-size:11.5px;margin-bottom:6px}
   .adp-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 8px}
   .adp-chosen{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
   .adp-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 6px 4px 10px;font-size:12.5px;background:var(--white)}
