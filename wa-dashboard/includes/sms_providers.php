@@ -96,8 +96,9 @@ function sms_http(string $method, string $url, $body = null, array $headers = []
     $out = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     $err = $out === false ? curl_error($ch) : '';
+    $moved = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);      // a provider that moved its API answers 301/302
     curl_close($ch);
-    return [$code, $out === false ? '' : (string) $out, $err];
+    return [$code, $out === false ? '' : (string) $out, $err, $moved];
 }
 
 /** A value from decoded JSON by a dotted path (data.id, messages.0.id). */
@@ -136,9 +137,17 @@ function sms_provider_send(array $gw, string $to, string $text, string $sender, 
             $base = rtrim((string) ($c['base_url'] ?? '') ?: 'https://smsmisr.com/api', '/');
             $q = ['environment' => (string) ($c['environment'] ?? '1'), 'username' => (string) ($c['username'] ?? ''), 'password' => (string) ($c['password'] ?? ''),
                   'sender' => (string) ($c['sender'] ?? ''), 'mobile' => sms_number($to, 'digits'), 'language' => $unicode ? '2' : '1', 'message' => $text];
-            [$http, $body, $err] = sms_http('POST', $base . '/SMS/?' . http_build_query($q));
+            [$http, $body, $err, $moved] = sms_http('POST', $base . '/SMS/?' . http_build_query($q));
             if ($transient($http, $err)) return $fail($err ?: 'SMS Misr did not answer (HTTP ' . $http . ').', (string) $http, true);
             $j = json_decode($body, true) ?: [];
+            // Not SMS Misr's usual JSON answer: say what came back, so the cause is visible.
+            if (!isset($j['code']) && !isset($j['Code'])) {
+                $what = $moved !== '' ? 'it moved this address to ' . $moved
+                      : ($http === 404 ? 'this API address does not exist (HTTP 404)'
+                      : 'HTTP ' . $http . ($body !== '' ? ' — "' . mb_substr(trim(preg_replace('/\s+/', ' ', strip_tags($body))), 0, 160) . '"' : ', empty answer'));
+                return $fail('SMS Misr answered unexpectedly: ' . $what . '. Leave "API address" empty (https://smsmisr.com/api), and use the API username / password and the sender token of the legacy HTTP API — accounts moved to SMS Misr\'s new platform may need SMS Misr to enable it.', (string) $http);
+            }
+            if (isset($j['Code']) && !isset($j['code'])) $j['code'] = $j['Code'];
             $code = (string) ($j['code'] ?? '');
             if ($code === '1901') return ['ok' => true, 'id' => (string) ($j['SMSID'] ?? ($j['smsid'] ?? '')) ?: null, 'code' => $code, 'error' => '', 'retry' => false];
             $words = ['1902' => 'Invalid request', '1903' => 'Invalid username or password', '1904' => 'Invalid sender', '1905' => 'Invalid mobile number',
