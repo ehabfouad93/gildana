@@ -4,7 +4,8 @@ declare(strict_types=1);
 /**
  * SMS providers: one function per company, behind sms_provider_send().
  *
- *   smsmisr      SMS Misr (Egypt)
+ *   smsmisr_v2   SMS Misr (Egypt), the new platform: account id + API key (api.smsmisr.com/api/v2)
+ *   smsmisr      SMS Misr (Egypt), the legacy HTTP API: username, password, sender token
  *   victorylink  Victory Link (Egypt)
  *   twilio       Twilio (international)
  *   mshastra     mShastra / Mobishastra
@@ -20,7 +21,12 @@ declare(strict_types=1);
 function sms_provider_catalog(): array
 {
     return [
-        'smsmisr' => ['label' => 'SMS Misr', 'fields' => [
+        'smsmisr_v2' => ['label' => 'SMS Misr (API key)', 'fields' => [
+            'account_id' => ['Account ID', 'text', 'Integrations → API keys → Account ID (e.g. CNIZALVATGYGCAI)'],
+            'api_key'    => ['API key', 'secret', 'A key with the "Send SMS" permission (add "Reports" to see delivery)'],
+            'base_url'   => ['API address', 'text', 'Leave empty for https://api.smsmisr.com/api/v2'],
+        ]],
+        'smsmisr' => ['label' => 'SMS Misr (legacy: username + sender token)', 'fields' => [
             'username'    => ['Username', 'text', ''],
             'password'    => ['Password', 'secret', ''],
             'sender'      => ['Sender token', 'secret', 'The sender token SMS Misr gives for your approved sender name'],
@@ -133,6 +139,46 @@ function sms_provider_send(array $gw, string $to, string $text, string $sender, 
     $transient = fn(int $http, string $err) => $err !== '' || $http === 0 || $http === 429 || $http >= 500;
 
     switch ($gw['provider']) {
+        case 'smsmisr_v2': {
+            // POST /messages with X-Client-Id + Bearer key; 202 = accepted, the id in data.id.
+            $base = rtrim((string) ($c['base_url'] ?? '') ?: 'https://api.smsmisr.com/api/v2', '/');
+            $key = (string) ($c['api_key'] ?? ''); $acct = trim((string) ($c['account_id'] ?? ''));
+            if ($key === '' || $acct === '') return $fail('SMS Misr: add the Account ID and the API key to this gateway.', 'config');
+            if ($sender === '') return $fail('SMS Misr: no sender name — set the approved sender (e.g. ReportageEG), spelled exactly as approved.', 'sender');
+            // The same id for the same message, so a retry is never sent twice (Idempotency-Key).
+            $h = md5('smsmisr|' . ($ref !== '' ? $ref : bin2hex(random_bytes(8)) . $to . $text));
+            $uuid = substr($h, 0, 8) . '-' . substr($h, 8, 4) . '-4' . substr($h, 13, 3) . '-' . dechex(8 | (hexdec($h[16]) & 3)) . substr($h, 17, 3) . '-' . substr($h, 20, 12);
+            $payload = json_encode(['sender' => $sender, 'destination' => sms_number($to, 'plus'), 'body' => $text], JSON_UNESCAPED_UNICODE);
+            [$http, $body, $err, $moved] = sms_http('POST', $base . '/messages', $payload, [
+                'X-Client-Id: ' . $acct, 'Authorization: Bearer ' . $key, 'Idempotency-Key: ' . $uuid,
+                'Accept: application/json', 'Content-Type: application/json']);
+            if ($err !== '' || $http === 0) return $fail($err ?: 'SMS Misr did not answer.', '0', true);
+            $j = json_decode($body, true) ?: [];
+            if ($http >= 200 && $http < 300) {
+                $id = (string) (sms_json_path($j, 'data.id') ?? sms_json_path($j, 'id') ?? '');
+                return ['ok' => true, 'id' => $id !== '' ? $id : null, 'code' => (string) $http, 'error' => '', 'retry' => false];
+            }
+            // Their words, wherever the answer puts them.
+            $msg = '';
+            foreach (['error.message', 'message', 'error', 'detail', 'title', 'errors.0.message', 'errors.0'] as $path) {
+                $v = sms_json_path($j, $path);
+                if (is_string($v) && trim($v) !== '') { $msg = trim($v); break; }
+            }
+            if (is_array($j['errors'] ?? null)) {                 // the field-by-field reasons ("The selected sender is invalid.")
+                $why = implode(' ', array_map(fn($v) => is_array($v) ? implode(' ', array_map(fn($x) => is_scalar($x) ? (string) $x : '', $v)) : (string) $v, $j['errors']));
+                if (trim($why) !== '' && !str_contains($msg, $why)) $msg = trim($msg . ' ' . $why);
+            }
+            if ($msg === '') $msg = $moved !== '' ? 'moved to ' . $moved : mb_substr(trim(preg_replace('/\s+/', ' ', strip_tags($body))), 0, 160);
+            $hint = match (true) {
+                $http === 401 => ' — the API key is wrong, paused or revoked.',
+                $http === 403 => ' — this key lacks the "Send SMS" permission, or the Account ID does not match it.',
+                $http === 404 => ' — check the API address (leave it empty).',
+                $http === 402 => ' — not enough balance on the SMS Misr account.',
+                $http === 422 || $http === 400 => ' — check the sender name (exactly as approved, same capitals) and the number.',
+                default => '',
+            };
+            return $fail('SMS Misr (HTTP ' . $http . '): ' . ($msg !== '' ? $msg : 'refused') . $hint, (string) $http, $http === 429 || $http >= 500);
+        }
         case 'smsmisr': {
             $base = rtrim((string) ($c['base_url'] ?? '') ?: 'https://smsmisr.com/api', '/');
             $q = ['environment' => (string) ($c['environment'] ?? '1'), 'username' => (string) ($c['username'] ?? ''), 'password' => (string) ($c['password'] ?? ''),
@@ -326,8 +372,17 @@ function sms_provider_guide(string $provider): ?array
              'mShastra\'s send API does not return delivery reports, so messages show as <em>Sent</em> unless mShastra agrees to post reports to the <em>Delivery reports URL</em> on the gateway card.'],
             'https://mshastra.com',
         ],
+        'smsmisr_v2' => [
+            'Connect an SMS Misr account on its new platform (API keys).',
+            ['In the SMS Misr dashboard open <em>Integrations → API keys</em>. Copy the <strong>Account ID</strong>.',
+             '<strong>Create API key</strong> with the <em>Send SMS</em> permission (add <em>Reports</em> too), and copy it straight into <em>API key</em> here — it is shown once.',
+             'Put your approved sender name in <em>Default sender name</em>, spelled exactly as approved (capitals matter, e.g. <em>ReportageEG</em>), save, then <strong>Send test</strong>.'],
+            ['Sender names must be approved by SMS Misr and the NTRA before they work (Sender IDs → “Sender ready to use”).',
+             'Numbers are sent in international form (+20…).'],
+            'https://smsmisr.com',
+        ],
         'smsmisr' => [
-            'Connect an SMS Misr account.',
+            'Connect an SMS Misr account through its legacy HTTP API (username, password and a sender token). Accounts on the new platform: use “SMS Misr (API key)”.',
             ['In the SMS Misr dashboard, open <em>API</em> and copy your API username and password.',
              'Copy the <strong>sender token</strong> of your approved sender name (each approved name has its own token).',
              'Choose <em>Live</em> (Test does not deliver), save, then <strong>Send test</strong>.'],
