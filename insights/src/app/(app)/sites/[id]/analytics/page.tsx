@@ -2,7 +2,8 @@ import Link from "next/link";
 import { siteLabel } from "@/lib/site-origin";
 import { notFound } from "next/navigation";
 import { Chart } from "@/components/chart";
-import { barOption, donutOption, lineOption } from "@/components/charts";
+import { barOption, donutTotalOption, lineOption } from "@/components/charts";
+import { StatCard } from "@/components/bits";
 import { Filters } from "@/components/filters";
 import { SiteNav } from "@/components/site-nav";
 import { DataTable } from "@/components/table";
@@ -57,7 +58,7 @@ export default async function Analytics({ params, searchParams }: { params: Prom
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <nav className="flex flex-wrap gap-1">
           {Object.entries(TABS).map(([k, label]) => (
-            <Link key={k} href={qs(c.sp, { tab: k })} className={`pill !px-3 !py-1.5 ${k === tab ? "bg-accent text-white" : "bg-panel text-muted hover:text-ink"}`}>{label}</Link>
+            <Link key={k} href={qs(c.sp, { tab: k })} className={`chip !py-[5px] ${k === tab ? "chip-on" : ""}`}>{label}</Link>
           ))}
         </nav>
         <Filters t={t} companies={[]} range={range} days={c.one("days")} showPlatform={false} extra={{ tab, ...(c.one("steps") ? { steps: c.one("steps") } : {}), ...(c.one("dim") ? { dim: c.one("dim") } : {}), ...(segQ ? { seg: segQ } : {}) }} />
@@ -96,17 +97,15 @@ export default async function Analytics({ params, searchParams }: { params: Prom
     ]);
     return (
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
-          {seg.length
-            ? <Stat label="Engaged sessions" cur={cur.engaged} prev={before.engaged} href={sessionsHref("engaged")} />
-            : <div className="card !p-3"><div className="text-xs text-muted">Active now</div><div className="text-lg font-semibold text-good">● {rt.active}</div><div className="text-xs text-muted">last 5 min</div></div>}
-          <Stat label="Users" cur={cur.users} prev={before.users} href={sessionsHref()} />
-          <Stat label="New users" cur={cur.newUsers} prev={before.newUsers} href={sessionsHref("new")} />
-          <Stat label="Sessions" cur={cur.sessions} prev={before.sessions} href={sessionsHref()} />
-          <Stat label="Page views" cur={cur.pageviews} prev={before.pageviews} href={qs(c.sp, { tab: "pages" })} />
-          <Stat label="Bounce rate" cur={cur.bounceRate} prev={before.bounceRate} fmt="pct" invert href={sessionsHref("bounced")} />
-          <Stat label="Avg. session" cur={cur.avgDuration} prev={before.avgDuration} fmt="dur" href={sessionsHref("engaged")} />
-          <Stat label="Conversions" cur={cur.conversions} prev={before.conversions} sub={cur.convRate != null ? `${cur.convRate.toFixed(2)}% rate` : ""} href={sessionsHref("converted")} />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat label="Users" cur={cur.users} prev={before.users} href={sessionsHref()} spark={series.map((d) => d.users)} color="#12B76A" />
+          <Stat label="Sessions" cur={cur.sessions} prev={before.sessions} href={sessionsHref()} spark={series.map((d) => d.sessions)} color="#0E9384" />
+          <Stat label="New users" cur={cur.newUsers} prev={before.newUsers} href={sessionsHref("new")} color="#2ED3B7" />
+          <Stat label="Bounce rate" cur={cur.bounceRate} prev={before.bounceRate} fmt="pct" invert href={sessionsHref("bounced")} color="#3B9EEB" />
+          <Stat label="Page views" cur={cur.pageviews} prev={before.pageviews} href={qs(c.sp, { tab: "pages" })} spark={series.map((d) => d.pageviews)} color="#0E9384" />
+          <Stat label="Avg. session" cur={cur.avgDuration} prev={before.avgDuration} fmt="dur" href={sessionsHref("engaged")} color="#2ED3B7" />
+          <Stat label="Conversions" cur={cur.conversions} prev={before.conversions} href={sessionsHref("converted")} spark={series.map((d) => d.conversions)} color="#12B76A" />
+          <Stat label="Conv. rate" cur={cur.convRate} prev={before.convRate} fmt="pct" href={sessionsHref("converted")} spark={series.map((d) => (d.sessions ? (d.conversions / d.sessions) * 100 : null))} color="#12B76A" />
         </div>
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="card lg:col-span-2">
@@ -118,16 +117,19 @@ export default async function Analytics({ params, searchParams }: { params: Prom
             ], ["", ""])} />
           </div>
           <div className="card">
-            <h2 className="mb-2 text-sm font-semibold">Sessions by {DIM_LABEL[mixDim].toLowerCase()}</h2>
-            <Chart option={donutOption(channels.map((x) => ({ name: x.key, value: x.sessions })))} />
-            <ul className="mt-2 space-y-1 text-sm">
-              {channels.slice(0, 6).map((x) => (
-                <li key={x.key} className="flex justify-between gap-2">
-                  <Link className="truncate text-accent hover:underline" href={drillHref(mixDim, x.key)}>{x.key}</Link>
-                  <Link className="tabular-nums text-muted hover:text-ink" href={sessionsHref("all", { dim: mixDim, value: x.key })}>{x.sessions.toLocaleString()}</Link>
-                </li>
+            <h2 className="text-[15px] font-semibold">Sessions by {DIM_LABEL[mixDim].toLowerCase()}</h2>
+            <p className="mb-3 text-[13px] text-muted">Click one to analyse only that traffic.</p>
+            <div className="grid gap-2.5">
+              {channels.slice(0, 8).map((x, i) => (
+                <div key={x.key} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3 text-[13.5px]">
+                  <Link className="truncate hover:underline" href={drillHref(mixDim, x.key)}>{x.key}</Link>
+                  <span className="block h-2 overflow-hidden rounded-full bg-[#EEF1EC]"><i className="block h-full rounded-full" style={{ width: `${(x.sessions / Math.max(1, channels[0].sessions)) * 100}%`, background: MIX[i % MIX.length] }} /></span>
+                  <Link className="whitespace-nowrap text-end font-semibold tabular-nums hover:underline" href={sessionsHref("all", { dim: mixDim, value: x.key })}>{x.sessions.toLocaleString("en-US")}<span className="font-normal text-muted"> · {x.convRate == null ? "—" : `${x.convRate.toFixed(1)}%`}</span></Link>
+                </div>
               ))}
-            </ul>
+              {!channels.length && <p className="text-sm text-muted">No visits in this period.</p>}
+            </div>
+            {channels.length > 0 && <p className="mt-3 text-xs text-muted">sessions · conversion rate</p>}
           </div>
         </div>
         <div className="grid gap-4 lg:grid-cols-3">
@@ -137,12 +139,26 @@ export default async function Analytics({ params, searchParams }: { params: Prom
               rows={pages.map((p) => ({ path: p.path, title: p.title, views: p.views, sessions: p.sessions, avgTime: p.avgTime, avgScroll: p.avgScroll, exitRate: p.views ? (p.exits / p.views) * 100 : null, hPage: `/sites/${id}/heatmaps?path=${encodeURIComponent(p.path)}`, hSessions: sessionsHref("all", null, { path: p.path }) }))} />
           </div>
           <div className="card space-y-4">
+            {!seg.length && (
+              <div>
+                <div className="mb-2 flex items-center justify-between"><h2 className="text-[15px] font-semibold">Being viewed now</h2><span className="pill bg-[#E3F7EC] text-good">{rt.active} {rt.active === 1 ? "person" : "people"}</span></div>
+                {rt.pages.length ? (
+                  <ul className="divide-y divide-line text-[13.5px]">
+                    {rt.pages.slice(0, 5).map((p) => <li key={p.path} className="flex items-center gap-2 py-1.5"><i className="h-2 w-2 rounded-full bg-brand" /><span className="min-w-0 flex-1 truncate">{p.path}</span><b className="tabular-nums">{p.n}</b></li>)}
+                  </ul>
+                ) : <p className="text-[13px] text-muted">Nobody in the last 5 minutes.</p>}
+              </div>
+            )}
             <div>
-              <h2 className="mb-2 text-sm font-semibold">Devices</h2>
-              <Chart height={180} option={donutOption(devices.map((x) => ({ name: x.key, value: x.sessions })))} />
+              <h2 className="mb-1 text-[15px] font-semibold">Devices</h2>
+              {(() => {
+                const all = devices.reduce((n, x) => n + x.sessions, 0), top = devices[0];
+                const col: Record<string, string> = { mobile: "#12B76A", desktop: "#0E9384", tablet: "#2ED3B7" };
+                return <Chart height={190} option={donutTotalOption(devices.map((x) => ({ name: x.key, value: x.sessions, color: col[x.key] ?? "#A9B4AE" })), top && all ? `${Math.round((top.sessions / all) * 100)}%` : "—", top ? `on ${top.key === "mobile" ? "phones" : top.key}` : "")} />;
+              })()}
             </div>
             <div>
-              <h2 className="mb-2 text-sm font-semibold">Countries</h2>
+              <h2 className="mb-2 text-[15px] font-semibold">Countries</h2>
               <Chart height={200} option={barOption(countries.map((x) => x.key), [{ name: "Sessions", data: countries.map((x) => x.sessions), color: "#0E9384" }], true)} />
             </div>
           </div>
@@ -156,12 +172,6 @@ export default async function Analytics({ params, searchParams }: { params: Prom
                   rows={rows.map((r) => ({ ...row(r), ...rowLinks(dim, r.key) }))} />
               </div>
             ))}
-          </div>
-        )}
-        {!seg.length && !!rt.pages.length && (
-          <div className="card">
-            <h2 className="mb-2 text-sm font-semibold">Being viewed now</h2>
-            <div className="flex flex-wrap gap-2">{rt.pages.map((p) => <span key={p.path} className="pill bg-bg">{p.path} · {p.n}</span>)}</div>
           </div>
         )}
       </div>
@@ -240,18 +250,15 @@ function row(r: { key: string } & WebTotals) {
   return { key: r.key, users: r.users, sessions: r.sessions, engaged: r.engaged, bounceRate: r.bounceRate, pagesPerSession: r.pagesPerSession, avgDuration: r.avgDuration, conversions: r.conversions, convRate: r.convRate };
 }
 
-function Stat({ label, cur, prev, fmt = "num", invert = false, sub, href }: { label: string; cur: number | null; prev: number | null; fmt?: "num" | "pct" | "dur"; invert?: boolean; sub?: string; href?: string }) {
+const MIX = ["#12B76A", "#0E9384", "#2ED3B7", "#3B9EEB", "#8ACB1F", "#F3B547", "#F0705A", "#55625B"];
+
+function Stat({ label, cur, prev, fmt = "num", invert = false, href, spark, color }: { label: string; cur: number | null; prev: number | null; fmt?: "num" | "pct" | "dur"; invert?: boolean; href: string; spark?: (number | null)[]; color?: string }) {
   const d = delta(cur, prev);
   const good = d == null ? null : invert ? d < 0 : d > 0;
-  const v = cur == null ? "—" : fmt === "pct" ? `${cur.toFixed(1)}%` : fmt === "dur" ? fmtDur(cur) : cur.toLocaleString();
-  const body = (
-    <>
-      <div className="text-xs text-muted">{label}</div>
-      <div className="text-lg font-semibold tabular-nums">{v}</div>
-      {d != null ? <div className={`text-xs ${good ? "text-good" : "text-bad"}`}>{d > 0 ? "▲" : "▼"} {Math.abs(d).toFixed(1)}%</div> : sub ? <div className="text-xs text-muted">{sub}</div> : null}
-    </>
+  const v = cur == null ? "—" : fmt === "pct" ? `${cur.toFixed(1)}%` : fmt === "dur" ? fmtDur(cur) : cur.toLocaleString("en-US");
+  return (
+    <Link href={href} title="See the sessions behind this number" className="block rounded-[14px] transition hover:ring-2 hover:ring-brand/30">
+      <StatCard label={label} value={v} pill={d == null ? undefined : `${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(Math.abs(d) < 10 ? 1 : 0)}%`} tone={good == null ? "flat" : good ? "good" : "bad"} spark={spark ?? [null, null]} color={color} />
+    </Link>
   );
-  return href
-    ? <Link href={href} title="See the sessions behind this number" className="card !p-3 block transition hover:border-accent">{body}</Link>
-    : <div className="card !p-3">{body}</div>;
 }
