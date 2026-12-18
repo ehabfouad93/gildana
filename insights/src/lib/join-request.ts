@@ -26,6 +26,31 @@ export const AD_SPEND = [
 
 export const adSpendLabel = (v: string) => AD_SPEND.find((a) => a.value === v)?.label ?? "";
 
+/** Where a request was sent from: the landing page, /request, or the Gildana website's form. */
+export type JoinSource = "landing" | "link" | "site";
+export const JOIN_SOURCE_LABEL: Record<string, string> = { landing: "Landing page", link: "/request link", site: "Gildana website" };
+
+/** Sites allowed to post the form to /api/join and be sent back to: JOIN_FORM_ORIGINS, comma-separated. */
+export function joinFormOrigins(env = process.env.JOIN_FORM_ORIGINS): string[] {
+  return (env ?? "https://gildana.net,https://www.gildana.net").split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
+}
+
+/**
+ * Where to send the visitor after the Gildana website's form: back to the page
+ * they came from, with ?join=sent or ?join=error&msg=…, and to its #insights
+ * section. Only pages on an allowed origin, so the endpoint can't redirect anywhere.
+ */
+export function joinReturnUrl(ret: string, allowed: string[], result: { sent: boolean; error: string | null }): string | null {
+  let u: URL;
+  try { u = new URL(ret); } catch { return null; }
+  if ((u.protocol !== "https:" && u.protocol !== "http:") || !allowed.includes(u.origin)) return null;
+  u.searchParams.delete("join"); u.searchParams.delete("msg");
+  u.searchParams.set("join", result.sent ? "sent" : "error");
+  if (!result.sent && result.error) u.searchParams.set("msg", result.error.slice(0, 200));
+  u.hash = "insights";
+  return u.toString();
+}
+
 /** Requests one network address may send in an hour: plenty for a person, too few to flood the inbox. */
 export const JOIN_PER_IP_PER_HOUR = 5;
 

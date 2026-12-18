@@ -2,7 +2,7 @@ import Link from "next/link";
 import { deleteJoinRequestAction, saveJoinRequestAction } from "@/app/actions/join";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
-import { adSpendLabel, isJoinStatus, JOIN_STATUSES, type JoinStatus } from "@/lib/join-request";
+import { adSpendLabel, isJoinStatus, JOIN_SOURCE_LABEL, JOIN_STATUSES, type JoinStatus } from "@/lib/join-request";
 import { PLATFORM_META } from "@/lib/platforms";
 import { requireAdmin } from "@/lib/tenancy";
 import type { Platform } from "@prisma/client";
@@ -35,7 +35,7 @@ export default async function JoinRequests({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Join requests" sub="From the landing page and the /request link. Share the link in ads, bios and signatures.">
+      <PageHeader title="Join requests" sub="From the landing page, the /request link and the Gildana website. Share /request in ads, bios and signatures.">
         <a href="/request" target="_blank" className="btn-ghost !py-1 text-xs">Open /request ↗</a>
         <a href="/" target="_blank" className="btn-ghost !py-1 text-xs">Open landing page ↗</a>
       </PageHeader>
@@ -59,7 +59,7 @@ export default async function JoinRequests({ searchParams }: { searchParams: Pro
                   <td>{r.company || "—"}<div className="text-xs text-muted">{r.kind === "agency" ? "Agency" : "Brand"}</div></td>
                   <td className="text-xs">{adSpendLabel(r.adSpend) || "—"}</td>
                   <td className="text-xs">{r.platforms.map((p) => PLATFORM_META[p as Platform]?.label ?? p).join(", ") || "—"}</td>
-                  <td className="text-xs text-muted">{r.source === "link" ? "/request" : "Landing"}{r.utmSource ? ` · ${r.utmSource}` : ""}</td>
+                  <td className="text-xs text-muted">{JOIN_SOURCE_LABEL[r.source] ?? r.source}{r.utmSource ? ` · ${r.utmSource}` : ""}</td>
                   <td><span className={`pill ${PILL[(isJoinStatus(r.status) ? r.status : "new") as JoinStatus]}`}>{JOIN_STATUSES[(isJoinStatus(r.status) ? r.status : "new") as JoinStatus]}</span></td>
                 </tr>
               ))}
@@ -82,7 +82,7 @@ export default async function JoinRequests({ searchParams }: { searchParams: Pro
                 <dt className="text-muted">Type</dt><dd>{open.kind === "agency" ? "Agency, several brands" : "One business"}</dd>
                 <dt className="text-muted">Ad spend</dt><dd>{adSpendLabel(open.adSpend) || "—"}</dd>
                 <dt className="text-muted">Platforms</dt><dd>{open.platforms.map((p) => PLATFORM_META[p as Platform]?.label ?? p).join(", ") || "—"}</dd>
-                <dt className="text-muted">Came from</dt><dd className="break-all">{open.source === "link" ? "/request link" : "Landing page"}{[open.utmSource, open.utmMedium, open.utmCampaign].filter(Boolean).length ? ` · ${[open.utmSource, open.utmMedium, open.utmCampaign].filter(Boolean).join(" / ")}` : ""}{open.referrer ? ` · ${open.referrer}` : ""}</dd>
+                <dt className="text-muted">Came from</dt><dd className="break-all">{JOIN_SOURCE_LABEL[open.source] ?? open.source}{[open.utmSource, open.utmMedium, open.utmCampaign].filter(Boolean).length ? ` · ${[open.utmSource, open.utmMedium, open.utmCampaign].filter(Boolean).join(" / ")}` : ""}{open.referrer ? ` · ${open.referrer}` : ""}</dd>
                 <dt className="text-muted">Received</dt><dd>{day(open.createdAt)}</dd>
               </dl>
               {open.about && <p className="whitespace-pre-wrap rounded-lg bg-bg p-3">{open.about}</p>}

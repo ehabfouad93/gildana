@@ -16,6 +16,7 @@ export const metadata: Metadata = {
  * (Admin → Join requests) as the landing page; UTM tags on the link are kept.
  */
 export default async function RequestPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const q = await searchParams;
   return (
     <main className="min-h-screen bg-side text-white">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
@@ -30,7 +31,7 @@ export default async function RequestPage({ searchParams }: { searchParams: Prom
           <JoinPitch heading="h1" />
           <p className="mt-6 text-sm text-side-ink">Want the full picture first? <Link href="/#features" className="text-accent hover:underline">See what&apos;s inside Insights</Link>.</p>
         </div>
-        <JoinForm source="link" utm={utmFrom(await searchParams)} referrer={await externalReferrer()} />
+        <JoinForm source="link" utm={utmFrom(q)} referrer={await externalReferrer()} sent={q.sent === "1"} />
       </section>
     </main>
   );

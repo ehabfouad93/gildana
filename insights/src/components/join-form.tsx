@@ -18,8 +18,8 @@ const PLATFORM_CHOICES = [
  * on /request (source "link"). UTM tags and the referring site are carried in
  * hidden fields so each request records where it came from.
  */
-export function JoinForm({ source, utm, referrer }: { source: "landing" | "link"; utm: Record<string, string>; referrer: string }) {
-  const [state, action, pending] = useActionState(requestJoinAction, null);
+export function JoinForm({ source, utm, referrer, sent = false }: { source: "landing" | "link"; utm: Record<string, string>; referrer: string; sent?: boolean }) {
+  const [state, action, pending] = useActionState(requestJoinAction, sent ? { sent: true, error: null } : null);
 
   if (state?.sent) {
     return (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adSpendLabel, clientIp, isJoinStatus, joinSummary, parseJoinForm } from "@/lib/join-request";
+import { adSpendLabel, clientIp, isJoinStatus, joinFormOrigins, joinReturnUrl, joinSummary, parseJoinForm } from "@/lib/join-request";
 
 const form = (o: Record<string, string | string[]>) => {
   const get = (k: string) => { const v = o[k]; return Array.isArray(v) ? v[0] ?? "" : v ?? ""; };
@@ -58,5 +58,24 @@ describe("join request helpers", () => {
     expect(s).toContain("Monthly ad spend: " + adSpendLabel("over_100k"));
     expect(s).toContain("Advertises on: TikTok");
     expect(s).toContain("(no message)");
+  });
+});
+
+describe("Gildana website form: where to send the visitor back", () => {
+  const allowed = ["https://gildana.net", "https://www.gildana.net"];
+  it("returns to the allowed page with the result and the #insights section", () => {
+    expect(joinReturnUrl("https://gildana.net/?utm_source=x", allowed, { sent: true, error: null })).toBe("https://gildana.net/?utm_source=x&join=sent#insights");
+    const bad = new URL(joinReturnUrl("https://www.gildana.net/index.php?join=sent", allowed, { sent: false, error: "Please tell us your name." })!);
+    expect(bad.searchParams.getAll("join")).toEqual(["error"]);
+    expect(bad.searchParams.get("msg")).toBe("Please tell us your name.");
+  });
+  it("never redirects to another site", () => {
+    for (const r of ["https://evil.example/", "https://gildana.net.evil.example/", "javascript:alert(1)", "//evil.example", "", "not a url"]) {
+      expect(joinReturnUrl(r, allowed, { sent: true, error: null })).toBeNull();
+    }
+  });
+  it("reads the allowed origins from the setting", () => {
+    expect(joinFormOrigins("https://a.com/, https://b.com")).toEqual(["https://a.com", "https://b.com"]);
+    expect(joinFormOrigins(undefined)).toEqual(allowed);
   });
 });
