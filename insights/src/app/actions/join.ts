@@ -90,8 +90,8 @@ export async function convertJoinRequestAction(_: ConvertResult, form: FormData)
   try {
     await sendMail({
       to: email,
-      subject: `Your Gildana Insights workspace is ready`,
-      text: `Hello ${r.name},\n\nYour workspace “${name}” on Gildana Insights is ready. Set your password to get started (the link works for 7 days):\n\n${link}\n\nGildana`,
+      subject: `Your Signalytics workspace is ready`,
+      text: `Hello ${r.name},\n\nYour workspace “${name}” on Signalytics is ready. Set your password to get started (the link works for 7 days):\n\n${link}\n\nGildana`,
     });
     return { ok: true, message: `Workspace opened and the invitation was emailed to ${email}.`, clientId };
   } catch (e) {

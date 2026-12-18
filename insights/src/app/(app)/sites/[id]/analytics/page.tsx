@@ -112,9 +112,9 @@ export default async function Analytics({ params, searchParams }: { params: Prom
           <div className="card lg:col-span-2">
             <h2 className="mb-2 text-sm font-semibold">Users, sessions and conversions</h2>
             <Chart option={lineOption(series.map((d) => d.day), [
-              { name: "Users", data: series.map((d) => d.users), color: "#2563eb" },
-              { name: "Sessions", data: series.map((d) => d.sessions), color: "#94a3b8" },
-              { name: "Conversions", data: series.map((d) => d.conversions), axis: 1, type: "bar", color: "#c4973a" },
+              { name: "Users", data: series.map((d) => d.users), color: "#0E9384" },
+              { name: "Sessions", data: series.map((d) => d.sessions), color: "#B8C4BD" },
+              { name: "Conversions", data: series.map((d) => d.conversions), axis: 1, type: "bar", color: "#12B76A" },
             ], ["", ""])} />
           </div>
           <div className="card">
@@ -143,7 +143,7 @@ export default async function Analytics({ params, searchParams }: { params: Prom
             </div>
             <div>
               <h2 className="mb-2 text-sm font-semibold">Countries</h2>
-              <Chart height={200} option={barOption(countries.map((x) => x.key), [{ name: "Sessions", data: countries.map((x) => x.sessions), color: "#2563eb" }], true)} />
+              <Chart height={200} option={barOption(countries.map((x) => x.key), [{ name: "Sessions", data: countries.map((x) => x.sessions), color: "#0E9384" }], true)} />
             </div>
           </div>
         </div>
@@ -176,7 +176,7 @@ export default async function Analytics({ params, searchParams }: { params: Prom
         <div className="mb-3 flex flex-wrap gap-1">
           {dims.map((d) => <Link key={d} href={qs(c.sp, { dim: d })} className={`pill ${d === dim ? "bg-ink text-white" : "bg-bg text-muted"}`}>{DIM_LABEL[d]}</Link>)}
         </div>
-        {rows.length > 1 && <Chart height={220} option={barOption(rows.slice(0, 15).map((r) => r.key), [{ name: "Sessions", data: rows.slice(0, 15).map((r) => r.sessions), color: "#2563eb" }, { name: "Conversions", data: rows.slice(0, 15).map((r) => r.conversions), color: "#c4973a" }])} />}
+        {rows.length > 1 && <Chart height={220} option={barOption(rows.slice(0, 15).map((r) => r.key), [{ name: "Sessions", data: rows.slice(0, 15).map((r) => r.sessions), color: "#0E9384" }, { name: "Conversions", data: rows.slice(0, 15).map((r) => r.conversions), color: "#12B76A" }])} />}
         <DataTable csvName={`web-${dim}`} initialSort="sessions" cols={[{ key: "key", label: DIM_LABEL[dim], wrap: true, href: "hKey" }, ...WEB_COLS]} rows={rows.map((r) => ({ ...row(r), ...rowLinks(dim, r.key) }))} />
       </div>
     );
@@ -216,7 +216,7 @@ export default async function Analytics({ params, searchParams }: { params: Prom
           <div className="min-w-80 flex-1"><label className="label">Steps — page paths in order, comma separated (each matches as a prefix)</label><input className="input" name="steps" defaultValue={steps.join(", ")} /></div>
           <button className="btn">Update</button>
         </form>
-        <Chart height={260} option={barOption(rows.map((r) => r.step), [{ name: "Sessions", data: rows.map((r) => r.sessions), color: "#c4973a" }])} />
+        <Chart height={260} option={barOption(rows.map((r) => r.step), [{ name: "Sessions", data: rows.map((r) => r.sessions), color: "#12B76A" }])} />
         <DataTable search={false} cols={[{ key: "step", label: "Step" }, { key: "sessions", label: "Sessions", fmt: "num" }, { key: "rate", label: "Of step 1", fmt: "pct" }, { key: "drop", label: "Drop-off", fmt: "pct" }]} rows={rows} />
         {seg.length > 0 && <p className="text-xs text-muted">Only sessions in the segment above.</p>}
       </div>

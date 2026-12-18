@@ -177,14 +177,14 @@ async function invite(user: { id: string; email: string; name: string; lastLogin
   const where = clientId ? (await db.client.findUnique({ where: { id: clientId }, select: { name: true } }))?.name ?? "your workspace" : "Gildana's team";
   const hello = `Hello${user.name ? ` ${user.name}` : ""},`;
   const body = isInvite
-    ? `You've been invited to ${where} on Gildana Insights. Set your password to get started (the link works for 7 days):`
-    : "Use this link to choose a new password for Gildana Insights (it works for 1 hour):";
+    ? `You've been invited to ${where} on Signalytics. Set your password to get started (the link works for 7 days):`
+    : "Use this link to choose a new password for Signalytics (it works for 1 hour):";
   try {
     await sendMail({
       to: user.email,
-      subject: isInvite ? `You're invited to ${where} on Gildana Insights` : "Set a new Gildana Insights password",
-      text: `${hello}\n\n${body}\n\n${link}\n\nGildana Insights`,
-      html: `<p>${esc(hello)}</p><p>${esc(body)}</p><p><a href="${link}">${isInvite ? "Set my password" : "Choose a new password"}</a></p><p>Gildana Insights</p>`,
+      subject: isInvite ? `You're invited to ${where} on Signalytics` : "Set a new Signalytics password",
+      text: `${hello}\n\n${body}\n\n${link}\n\nSignalytics`,
+      html: `<p>${esc(hello)}</p><p>${esc(body)}</p><p><a href="${link}">${isInvite ? "Set my password" : "Choose a new password"}</a></p><p>Signalytics</p>`,
     });
     return ok(`${isInvite ? "Invitation" : "Password link"} sent to ${user.email}.`);
   } catch (e) {

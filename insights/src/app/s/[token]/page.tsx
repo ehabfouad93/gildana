@@ -23,7 +23,7 @@ export default async function SharedReport({ params, searchParams }: { params: P
     if (!ok) {
       const { e } = await searchParams;
       return (
-        <main className="flex min-h-screen items-center justify-center bg-side p-4">
+        <main className="flex min-h-screen items-center justify-center bg-forest p-4">
           <form method="post" action={`/api/share/${token}`} className="w-full max-w-sm space-y-3 rounded-2xl bg-panel p-6">
             <h1 className="text-lg font-semibold">{link.title || "Report"}</h1>
             <p className="text-sm text-muted">This report is password protected.</p>
@@ -46,7 +46,7 @@ export default async function SharedReport({ params, searchParams }: { params: P
         <div className="no-print"><PrintButton /></div>
       </div>
       <ReportBody spec={shareSpec(link)} t={await getDict()} />
-      <p className="mt-6 text-center text-xs text-muted">Live report · Gildana Insights</p>
+      <p className="mt-6 text-center text-xs text-muted">Live report · Signalytics by Gildana</p>
     </main>
   );
 }

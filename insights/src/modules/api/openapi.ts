@@ -24,7 +24,7 @@ export function openApi(baseUrl: string) {
   return {
     openapi: "3.1.0",
     info: {
-      title: "Gildana Insights API", version: "1.0.0",
+      title: "Signalytics API", version: "1.0.0",
       description: "Customer data platform API: unified customer profiles, identity resolution, timelines, scores and server-side events.\n\nAuthenticate with a workspace API key (Settings → API keys): `Authorization: Bearer gk_…`. Keys have scopes `read`, `write` and `pii` (contact details in responses). 600 calls a minute per key.\n\nIdentity is deterministic: records join on CRM ID, account ID, WhatsApp ID, phone or email only — never on IP address or behaviour. Weak matches go to a review queue instead of merging.",
     },
     servers: [{ url: `${baseUrl}/api/v1` }],

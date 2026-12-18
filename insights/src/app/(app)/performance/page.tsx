@@ -47,8 +47,8 @@ export default async function Performance({ searchParams }: { searchParams: Prom
             ))}
           </div>
           <Chart option={lineOption(series.map((d) => d.date), [
-            { name: `${labels[metric]} (current)`, data: series.map((d) => d[metric] as number | null), color: "#c4973a" },
-            { name: `${labels[metric]} (previous period)`, data: prevSeries.map((d) => d[metric] as number | null), color: "#94a3b8" },
+            { name: `${labels[metric]} (current)`, data: series.map((d) => d[metric] as number | null), color: "#12B76A" },
+            { name: `${labels[metric]} (previous period)`, data: prevSeries.map((d) => d[metric] as number | null), color: "#B8C4BD" },
           ])} />
         </div>
 

@@ -29,9 +29,9 @@ async function mailResetLink(user: { id: string; email: string; name: string }, 
   const link = `${process.env.APP_URL ?? "http://localhost:3000"}/reset-password?token=${encodeURIComponent(token)}`;
   await sendMail({
     to: user.email,
-    subject: "Reset your Gildana Insights password",
-    text: `Hello${user.name ? ` ${user.name}` : ""},\n\nUse this link to choose a new password. It works once and expires in 1 hour:\n\n${link}\n\nIf you didn't ask for this, ignore this email — your password stays the same.\n\nGildana Insights`,
-    html: `<p>Hello${user.name ? ` ${user.name.replace(/[<>&]/g, "")}` : ""},</p><p>Use this link to choose a new password. It works once and expires in 1 hour:</p><p><a href="${link}">Choose a new password</a></p><p>If you didn't ask for this, ignore this email — your password stays the same.</p><p>Gildana Insights</p>`,
+    subject: "Reset your Signalytics password",
+    text: `Hello${user.name ? ` ${user.name}` : ""},\n\nUse this link to choose a new password. It works once and expires in 1 hour:\n\n${link}\n\nIf you didn't ask for this, ignore this email — your password stays the same.\n\nSignalytics`,
+    html: `<p>Hello${user.name ? ` ${user.name.replace(/[<>&]/g, "")}` : ""},</p><p>Use this link to choose a new password. It works once and expires in 1 hour:</p><p><a href="${link}">Choose a new password</a></p><p>If you didn't ask for this, ignore this email — your password stays the same.</p><p>Signalytics</p>`,
   });
 }
 

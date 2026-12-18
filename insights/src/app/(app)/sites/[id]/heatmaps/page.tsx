@@ -86,7 +86,7 @@ export default async function Heatmaps({ params, searchParams }: { params: Promi
           </div>
           <div className="card">
             <h2 className="mb-2 text-sm font-semibold">Scroll reach</h2>
-            <Chart height={180} option={lineOption(scroll.reach.map((r) => `${r.depth}%`), [{ name: "Visitors reaching", data: scroll.reach.map((r) => r.pct), color: "#c4973a" }])} />
+            <Chart height={180} option={lineOption(scroll.reach.map((r) => `${r.depth}%`), [{ name: "Visitors reaching", data: scroll.reach.map((r) => r.pct), color: "#12B76A" }])} />
           </div>
           <div className="card">
             <h2 className="mb-2 text-sm font-semibold">Most clicked elements</h2>

@@ -151,7 +151,7 @@ export const GENERAL_FIELDS: Field[] = [
   { key: "SMTP_PORT", label: "Port", placeholder: "465", help: "465 (SSL) or 587 (STARTTLS)." },
   { key: "SMTP_USER", label: "Mailbox (username)", placeholder: "noreply@gildana.net", help: "The full email address of the mailbox that sends." },
   { key: "SMTP_PASS", label: "Mailbox password", secret: true },
-  { key: "MAIL_FROM", label: "Send emails as (optional)", placeholder: "Gildana Insights <noreply@gildana.net>", help: "Defaults to the mailbox above." },
+  { key: "MAIL_FROM", label: "Send emails as (optional)", placeholder: "Signalytics <noreply@gildana.net>", help: "Defaults to the mailbox above." },
   { key: "ANTHROPIC_API_KEY", label: "Claude API key", secret: true, help: "GEO reviews, AI-visibility checks and Claude's interest suggestions." },
   { key: "OPENAI_API_KEY", label: "OpenAI API key", secret: true, help: "Optional — ChatGPT in the GEO \"are we the answer?\" checks (with web search), and OpenAI's interest suggestions next to Claude's. From platform.openai.com → API keys." },
   { key: "OPENAI_MODEL", label: "OpenAI model (optional)", placeholder: "gpt-6-astra", help: "The model id from your OpenAI account. Leave empty for the default." },

@@ -91,7 +91,7 @@ export default async function Seo({ params, searchParams }: { params: Promise<{ 
           </div>
         )}
       </div>
-      {history.length > 1 && <div className="card mb-4"><Chart height={140} option={lineOption(history.map((h) => h.createdAt.toISOString().slice(0, 10)), [{ name: "SEO score", data: history.map((h) => h.score), color: "#c4973a" }])} /></div>}
+      {history.length > 1 && <div className="card mb-4"><Chart height={140} option={lineOption(history.map((h) => h.createdAt.toISOString().slice(0, 10)), [{ name: "SEO score", data: history.map((h) => h.score), color: "#12B76A" }])} /></div>}
 
       <nav className="mb-4 flex flex-wrap gap-1 border-b border-line">
         {Object.entries(TABS).map(([k, l]) => <Link key={k} href={qs(c.sp, { tab: k })} className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === k ? "border-accent font-medium" : "border-transparent text-muted"}`}>{l}</Link>)}
@@ -336,7 +336,7 @@ export default async function Seo({ params, searchParams }: { params: Promise<{ 
           <span>Property <b>{site!.gscProperty || "(none matched this domain)"}</b>{site!.path ? <> · pages under <b>{site!.path}</b></> : null} · {r.from} → {r.to}</span>
           <form action={disconnectGscAction} className="ms-auto"><input type="hidden" name="id" value={id} /><button className="text-xs text-bad">Disconnect</button></form>
         </div>
-        {daily && <div className="card"><Chart height={220} option={lineOption(daily.map((d: any) => d.key), [{ name: "Clicks", data: daily.map((d: any) => d.clicks), color: "#2563eb" }, { name: "Impressions", data: daily.map((d: any) => d.impressions), axis: 1, color: "#c4973a" }], ["", ""])} /></div>}
+        {daily && <div className="card"><Chart height={220} option={lineOption(daily.map((d: any) => d.key), [{ name: "Clicks", data: daily.map((d: any) => d.clicks), color: "#0E9384" }, { name: "Impressions", data: daily.map((d: any) => d.impressions), axis: 1, color: "#12B76A" }], ["", ""])} /></div>}
         <div className="grid gap-4 xl:grid-cols-2">
           {[["Queries", queries], ["Pages", pages]].map(([label, rows]) => (
             <div key={label as string} className="card">

@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { Brand } from "./brand";
 import { JoinForm } from "@/components/join-form";
 
 /**
- * The public one-page site at / for signed-out visitors: what Gildana Insights
+ * The public one-page site at / for signed-out visitors: what Signalytics
  * is, what it does, who it is for, and the "Request to join" form.
  */
 
@@ -68,7 +69,7 @@ const FAQ = [
     a: "Both. A brand gets one workspace for its business. An agency adds each brand it manages as a company, gives every client their own reports, and controls exactly what each person on the team can see.",
   },
   {
-    q: "Can Insights change my campaigns?",
+    q: "Can Signalytics change my campaigns?",
     a: "Not unless you ask it to. Connections are read-only by default. Writing features, such as interest split tests or launching an approved campaign, need a separate permission that you grant on purpose.",
   },
   {
@@ -89,41 +90,38 @@ export function Landing({ utm, referrer }: { utm: Record<string, string>; referr
   return (
     <div className="bg-white text-ink">
       {/* ── Nav ── */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-side/95 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-forest/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <a href="#top" className="flex items-baseline gap-2 text-white">
-            <span className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Gildana</span>
-            <span className="text-lg font-semibold">Insights</span>
-          </a>
-          <nav className="hidden items-center gap-6 text-sm text-side-ink md:flex">
+          <a href="#top" aria-label="Signalytics by Gildana"><Brand dark /></a>
+          <nav className="hidden items-center gap-6 text-sm text-forest-ink md:flex">
             <a href="#features" className="hover:text-white">Features</a>
             <a href="#how" className="hover:text-white">How it works</a>
             <a href="#faq" className="hover:text-white">FAQ</a>
           </nav>
           <div className="flex items-center gap-2">
-            <Link href="/login" className="hidden rounded-lg px-3 py-2 text-sm text-side-ink hover:text-white sm:inline">Sign in</Link>
-            <a href="#join" className="btn whitespace-nowrap"><span className="sm:hidden">Join</span><span className="hidden sm:inline">Request to join</span></a>
+            <Link href="/login" className="hidden rounded-lg px-3 py-2 text-sm text-forest-ink hover:text-white sm:inline">Sign in</Link>
+            <a href="#join" className="btn-lime whitespace-nowrap"><span className="sm:hidden">Join</span><span className="hidden sm:inline">Request to join</span></a>
           </div>
         </div>
       </header>
 
       {/* ── Hero ── */}
-      <section id="top" className="relative overflow-hidden bg-side text-white">
-        <div className="pointer-events-none absolute -top-40 right-0 h-[480px] w-[480px] rounded-full bg-accent/20 blur-3xl" />
+      <section id="top" className="relative overflow-hidden bg-forest text-white">
+        <div className="pointer-events-none absolute -top-40 right-0 h-[480px] w-[480px] rounded-full bg-brand/25 blur-3xl" />
         <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 md:py-24 lg:grid-cols-[1.05fr_1fr]">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 px-3 py-1 text-xs text-side-ink">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" /> Multi-channel ads dashboard
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 px-3 py-1 text-xs text-forest-ink">
+              <span className="h-1.5 w-1.5 rounded-full bg-brand" /> Marketing intelligence
             </span>
             <h1 className="mt-5 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
-              Every ad platform, your website and your customers. <span className="text-accent">One dashboard.</span>
+              Every ad platform, your website and your customers. <span className="text-lime">One dashboard.</span>
             </h1>
-            <p className="mt-5 max-w-xl text-lg text-side-ink">
-              Gildana Insights brings Meta, Google, TikTok, Snapchat, LinkedIn and programmatic together with your website
+            <p className="mt-5 max-w-xl text-lg text-forest-ink">
+              Signalytics brings Meta, Google, TikTok, Snapchat, LinkedIn and programmatic together with your website
               analytics, SEO, AI-search visibility and CRM, so you can see what you spent, what it brought and what to do next.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <a href="#join" className="btn !px-5 !py-3 !text-base">Request to join</a>
+              <a href="#join" className="btn-lime !px-5 !py-3 !text-base">Request to join</a>
               <a href="#features" className="inline-flex items-center rounded-lg border border-white/20 px-5 py-3 text-base text-white hover:bg-white/5">See what&apos;s inside</a>
             </div>
             <p className="mt-4 text-sm text-slate-400">For brands and for agencies managing many clients.</p>
@@ -154,7 +152,7 @@ export function Landing({ utm, referrer }: { utm: Record<string, string>; referr
             </ul>
           </div>
           <div className="rounded-2xl border border-accent/40 bg-amber-50/60 p-6">
-            <div className="text-xs font-semibold uppercase tracking-wider text-accent">With Gildana Insights</div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-accent">With Signalytics</div>
             <ul className="mt-3 space-y-2">
               <li>• One live view of all spend and results, in your currency</li>
               <li>• Reports that update themselves, shared with a link</li>
@@ -176,7 +174,7 @@ export function Landing({ utm, referrer }: { utm: Record<string, string>; referr
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((f) => (
               <div key={f.title} className="rounded-2xl border border-line bg-white p-6 shadow-sm">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-side text-lg text-accent">{f.icon}</div>
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-forest text-lg text-lime">{f.icon}</div>
                 <h3 className="mt-4 font-semibold">{f.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{f.body}</p>
               </div>
@@ -188,10 +186,10 @@ export function Landing({ utm, referrer }: { utm: Record<string, string>; referr
       {/* ── Brands / agencies ── */}
       <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-20">
         <div className="grid gap-6 md:grid-cols-2">
-          <div className="rounded-2xl bg-side p-8 text-white">
-            <div className="text-xs font-semibold uppercase tracking-wider text-accent">For brands</div>
+          <div className="rounded-2xl bg-forest p-8 text-white">
+            <div className="text-xs font-semibold uppercase tracking-wider text-lime">For brands</div>
             <h3 className="mt-2 text-2xl font-semibold">Know what your marketing really returns</h3>
-            <ul className="mt-4 space-y-2 text-side-ink">
+            <ul className="mt-4 space-y-2 text-forest-ink">
               <li>✓ All channels and your website in one place</li>
               <li>✓ Cost per lead, per buyer and revenue by campaign</li>
               <li>✓ AI that points out waste before the month ends</li>
@@ -253,16 +251,16 @@ export function Landing({ utm, referrer }: { utm: Record<string, string>; referr
       </section>
 
       {/* ── Join ── */}
-      <section id="join" className="scroll-mt-16 bg-side text-white">
+      <section id="join" className="scroll-mt-16 bg-forest text-white">
         <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-16 sm:px-6 md:py-24 lg:grid-cols-[0.9fr_1.1fr]">
           <JoinPitch />
           <JoinForm source="landing" utm={utm} referrer={referrer} />
         </div>
       </section>
 
-      <footer className="bg-side text-slate-400">
+      <footer className="bg-forest text-slate-400">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 border-t border-white/10 px-4 py-6 text-xs sm:px-6">
-          <span>© {new Date().getFullYear()} Gildana · Insights</span>
+          <span>© {new Date().getFullYear()} Signalytics by Gildana</span>
           <span className="flex gap-4"><Link href="/request" className="hover:text-white">Request to join</Link><Link href="/login" className="hover:text-white">Sign in</Link></span>
         </div>
       </footer>
@@ -275,17 +273,17 @@ export function JoinPitch({ heading = "h2" }: { heading?: "h1" | "h2" }) {
   const H = heading;
   return (
     <div>
-      <div className="text-xs font-semibold uppercase tracking-wider text-accent">Request to join</div>
+      <div className="text-xs font-semibold uppercase tracking-wider text-lime">Request to join</div>
       <H className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">Tell us about your business</H>
-      <p className="mt-4 text-lg text-side-ink">
+      <p className="mt-4 text-lg text-forest-ink">
         We open each workspace with you rather than handing over an empty dashboard: your ad accounts connected,
         your companies arranged and your first report ready before you&apos;re on your own.
       </p>
-      <ul className="mt-6 space-y-3 text-side-ink">
-        <li className="flex gap-3"><span className="text-accent">✓</span> A reply the same working day</li>
-        <li className="flex gap-3"><span className="text-accent">✓</span> Meta, Google, TikTok, Snapchat, LinkedIn and programmatic in one view</li>
-        <li className="flex gap-3"><span className="text-accent">✓</span> Website analytics, SEO and AI-search visibility included</li>
-        <li className="flex gap-3"><span className="text-accent">✓</span> Read-only access by default: nothing changes in your accounts</li>
+      <ul className="mt-6 space-y-3 text-forest-ink">
+        <li className="flex gap-3"><span className="text-lime">✓</span> A reply the same working day</li>
+        <li className="flex gap-3"><span className="text-lime">✓</span> Meta, Google, TikTok, Snapchat, LinkedIn and programmatic in one view</li>
+        <li className="flex gap-3"><span className="text-lime">✓</span> Website analytics, SEO and AI-search visibility included</li>
+        <li className="flex gap-3"><span className="text-lime">✓</span> Read-only access by default: nothing changes in your accounts</li>
       </ul>
     </div>
   );
@@ -295,10 +293,10 @@ export function JoinPitch({ heading = "h2" }: { heading?: "h1" | "h2" }) {
 function DashboardMock() {
   const bars = [38, 52, 45, 61, 58, 72, 66, 80, 74, 88, 83, 95];
   const split = [
-    { name: "Meta", pct: 46, color: "#2563eb" },
-    { name: "Google Ads", pct: 31, color: "#16a34a" },
-    { name: "TikTok", pct: 14, color: "#db2777" },
-    { name: "LinkedIn", pct: 9, color: "#0e7490" },
+    { name: "Meta", pct: 46, color: "#12B76A" },
+    { name: "Google Ads", pct: 31, color: "#0E9384" },
+    { name: "TikTok", pct: 14, color: "#2ED3B7" },
+    { name: "LinkedIn", pct: 9, color: "#3B9EEB" },
   ];
   return (
     <div className="relative" aria-hidden="true">

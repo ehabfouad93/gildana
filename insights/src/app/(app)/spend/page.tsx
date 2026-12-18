@@ -49,11 +49,11 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="card">
             <h2 className="mb-2 text-sm font-semibold">{t.spend} · {t.byCompany}</h2>
-            <Chart height={240} option={barOption(sp.byCompany.map((x) => x.name), [{ name: t.spendLabel, data: sp.byCompany.map((x) => x.m.spend), color: "#c4973a" }], true)} />
+            <Chart height={240} option={barOption(sp.byCompany.map((x) => x.name), [{ name: t.spendLabel, data: sp.byCompany.map((x) => x.m.spend), color: "#12B76A" }], true)} />
           </div>
           <div className="card">
             <h2 className="mb-2 text-sm font-semibold">{t.spend} · {t.byPlatform}</h2>
-            <Chart height={240} option={barOption(sp.byPlatform.map((x) => PLATFORM_META[x.platform as Platform].label), [{ name: t.spendLabel, data: sp.byPlatform.map((x) => x.m.spend), color: "#2563eb" }], true)} />
+            <Chart height={240} option={barOption(sp.byPlatform.map((x) => PLATFORM_META[x.platform as Platform].label), [{ name: t.spendLabel, data: sp.byPlatform.map((x) => x.m.spend), color: "#0E9384" }], true)} />
           </div>
         </div>
 

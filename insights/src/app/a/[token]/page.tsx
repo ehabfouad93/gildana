@@ -59,7 +59,7 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
           </div>
         </form>
       )}
-      <p className="mt-6 text-center text-xs text-muted">Gildana Insights</p>
+      <p className="mt-6 text-center text-xs text-muted">Signalytics by Gildana</p>
     </main>
   );
 }

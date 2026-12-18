@@ -60,7 +60,7 @@ export default async function Campaigns({ searchParams }: { searchParams: Promis
           {mayTag && (
             <form action={createTagAction} className="mt-3 flex flex-wrap items-end gap-2">
               <div><label className="label">New tag</label><input className="input !w-48" name="name" maxLength={40} required placeholder="e.g. Ramadan" /></div>
-              <div><label className="label">Colour</label><input className="h-9 w-12 rounded border border-line" type="color" name="color" defaultValue="#c4973a" /></div>
+              <div><label className="label">Colour</label><input className="h-9 w-12 rounded border border-line" type="color" name="color" defaultValue="#12B76A" /></div>
               <button className="btn">Add tag</button>
             </form>
           )}

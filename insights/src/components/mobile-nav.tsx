@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Brand } from "./brand";
 
 /**
  * Phones and small tablets: a top bar with a menu button that opens the same
@@ -22,20 +23,17 @@ export function MobileNav({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="no-print md:hidden">
-      <header className="sticky top-0 z-30 flex items-center justify-between bg-side px-4 py-3">
-        <Link href="/" className="leading-tight">
-          <span className="block text-[9px] font-semibold uppercase tracking-[0.25em] text-accent">Gildana</span>
-          <span className="text-base font-semibold text-white">Insights</span>
-        </Link>
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-white/90 px-4 py-2.5 backdrop-blur">
+        <Link href="/" aria-label="Signalytics by Gildana"><Brand size={28} /></Link>
         <button type="button" onClick={() => setOpen(true)} aria-label="Open menu" aria-expanded={open}
-          className="rounded-lg px-3 py-2 text-sm text-white hover:bg-white/10">☰ Menu</button>
+          className="rounded-xl border border-line px-3 py-2 text-sm font-medium text-forest hover:bg-mint">☰ Menu</button>
       </header>
       {open && (
         <div className="fixed inset-0 z-40 flex" role="dialog" aria-modal="true">
-          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-black/50" onClick={() => setOpen(false)} />
-          <div className="relative flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto bg-side p-4">
+          <button type="button" aria-label="Close menu" className="absolute inset-0 bg-forest/40" onClick={() => setOpen(false)} />
+          <div className="relative flex h-full w-72 max-w-[85vw] flex-col gap-2.5 overflow-y-auto bg-white p-4 shadow-2xl">
             <button type="button" onClick={() => setOpen(false)} aria-label="Close menu"
-              className="absolute end-3 top-3 rounded-lg px-2 py-1 text-lg text-side-ink hover:bg-white/10 hover:text-white">✕</button>
+              className="absolute end-3 top-3 z-10 rounded-lg px-2 py-1 text-lg text-muted hover:bg-bg hover:text-forest">✕</button>
             {children}
           </div>
         </div>

@@ -43,15 +43,15 @@ export async function ReportBody({ spec, t, linkCampaigns = false }: { spec: Rep
 
   return (
     <div className="space-y-4">
-      <div className="card flex flex-wrap items-end justify-between gap-2 !bg-side text-white">
+      <div className="card flex flex-wrap items-end justify-between gap-2 !bg-forest text-white">
         <div>
-          <div className="text-xs uppercase tracking-[0.2em] text-accent">{client.name}{company ? ` · ${company.name}` : ""}</div>
+          <div className="text-xs uppercase tracking-[0.2em] text-lime">{client.name}{company ? ` · ${company.name}` : ""}</div>
           <h1 className="text-2xl font-semibold">{spec.title}</h1>
-          <div className="text-sm text-side-ink">
+          <div className="text-sm text-forest-ink">
             {range.from} → {range.to} · {spec.platform ? PLATFORM_META[spec.platform].label : "All platforms"}{campaign ? ` · ${campaign.name}` : ""} · {scope.currency}
           </div>
         </div>
-        <div className="text-xs text-side-ink">Generated {new Date().toISOString().slice(0, 16).replace("T", " ")} UTC</div>
+        <div className="text-xs text-forest-ink">Generated {new Date().toISOString().slice(0, 16).replace("T", " ")} UTC</div>
       </div>
 
       <KpiGrid cur={cur} prev={before} currency={scope.currency} t={t} keys={["spend", "impressions", "reach", "clicks", "ctr", "cpc", "cpm", "conversions", lead ? "leads" : "value", lead ? "cpl" : "cpa", "roas", "frequency"]} />
@@ -60,8 +60,8 @@ export async function ReportBody({ spec, t, linkCampaigns = false }: { spec: Rep
         <div className={`card ${sp ? "lg:col-span-2" : "lg:col-span-3"}`}>
           <h2 className="mb-2 text-sm font-semibold">{t.trend}</h2>
           <Chart height={260} option={lineOption(series.map((d) => d.date), [
-            { name: t.spendLabel, data: series.map((d) => d.spend), type: "bar", color: "#c4973a" },
-            { name: lead ? t.leads : t.conversions, data: series.map((d) => (lead ? d.leads : d.conversions)), axis: 1, color: "#2563eb" },
+            { name: t.spendLabel, data: series.map((d) => d.spend), type: "bar", color: "#12B76A" },
+            { name: lead ? t.leads : t.conversions, data: series.map((d) => (lead ? d.leads : d.conversions)), axis: 1, color: "#0E9384" },
           ], [scope.currency, ""])} />
         </div>
         {sp && (
@@ -95,8 +95,8 @@ export async function ReportBody({ spec, t, linkCampaigns = false }: { spec: Rep
             <div key={d as string} className="card">
               <h2 className="mb-2 text-sm font-semibold">{DIM_LABEL[d as string]}</h2>
               {sorted.length ? <Chart height={220} option={barOption(sorted.map((x) => x.value), [
-                { name: t.spendLabel, data: sorted.map((x) => x.m.spend), color: "#2563eb" },
-                { name: lead ? t.leads : t.conversions, data: sorted.map((x) => (lead ? x.m.leads : x.m.conversions)), color: "#c4973a" },
+                { name: t.spendLabel, data: sorted.map((x) => x.m.spend), color: "#0E9384" },
+                { name: lead ? t.leads : t.conversions, data: sorted.map((x) => (lead ? x.m.leads : x.m.conversions)), color: "#12B76A" },
               ])} /> : <p className="text-sm text-muted">{t.noData}</p>}
             </div>
           );

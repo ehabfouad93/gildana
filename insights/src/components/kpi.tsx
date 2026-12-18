@@ -30,14 +30,16 @@ export function KpiGrid({ cur, prev, keys, currency, t }: { cur: Derived; prev?:
         const d = prev ? delta(cur[k] as number | null, prev[k] as number | null) : null;
         const good = d == null ? null : LOWER_IS_BETTER.has(k) ? d < 0 : d > 0;
         return (
-          <div key={k} className="card !p-3">
-            <div className="text-xs text-muted">{labels[k]}</div>
-            <div className="mt-1 text-lg font-semibold tabular-nums [overflow-wrap:anywhere]">{fmtMetric(k, cur[k] as number | null, currency)}</div>
-            {d != null && (
-              <div className={`text-xs tabular-nums ${good ? "text-good" : "text-bad"}`} title={t.vsPrev}>
-                {d > 0 ? "▲" : "▼"} {Math.abs(d).toFixed(1)}%
-              </div>
-            )}
+          <div key={k} className="card !px-4 !py-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <span className="text-xs font-medium text-muted">{labels[k]}</span>
+              {d != null && (
+                <span className={`rounded-full px-1.5 py-px text-[11px] font-bold tabular-nums ${good ? "bg-[#E3F7EC] text-good" : "bg-[#FDECE8] text-bad"}`} title={t.vsPrev}>
+                  {d > 0 ? "+" : "−"}{Math.abs(d).toFixed(1)}%
+                </span>
+              )}
+            </div>
+            <div className="mt-1.5 text-[22px] font-semibold leading-tight tracking-tight tabular-nums [overflow-wrap:anywhere]">{fmtMetric(k, cur[k] as number | null, currency)}</div>
           </div>
         );
       })}

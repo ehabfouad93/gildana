@@ -41,9 +41,9 @@ export default async function JoinRequests({ searchParams }: { searchParams: Pro
       </PageHeader>
 
       <div className="mb-4 flex flex-wrap gap-2 text-sm">
-        <Link href="/admin/requests" className={`pill !px-3 !py-1 ${!filter ? "bg-side text-white" : "bg-panel border border-line"}`}>All ({total})</Link>
+        <Link href="/admin/requests" className={`pill !px-3 !py-1 ${!filter ? "bg-forest text-white" : "bg-panel border border-line"}`}>All ({total})</Link>
         {(Object.keys(JOIN_STATUSES) as JoinStatus[]).map((s) => (
-          <Link key={s} href={`/admin/requests?status=${s}`} className={`pill !px-3 !py-1 ${filter === s ? "bg-side text-white" : "bg-panel border border-line"}`}>{JOIN_STATUSES[s]} ({count.get(s) ?? 0})</Link>
+          <Link key={s} href={`/admin/requests?status=${s}`} className={`pill !px-3 !py-1 ${filter === s ? "bg-forest text-white" : "bg-panel border border-line"}`}>{JOIN_STATUSES[s]} ({count.get(s) ?? 0})</Link>
         ))}
       </div>
 

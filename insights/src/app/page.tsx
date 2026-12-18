@@ -8,7 +8,7 @@ import { getViewer } from "@/lib/tenancy";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
-  title: { absolute: "Gildana Insights — every ad platform, your website and your customers in one dashboard" },
+  title: { absolute: "Signalytics by Gildana — every ad platform, your website and your customers in one dashboard" },
   description: "Meta, Google, TikTok, Snapchat, LinkedIn and programmatic ads with website analytics, SEO, AI-search visibility and CRM revenue in one dashboard. Request to join.",
 };
 

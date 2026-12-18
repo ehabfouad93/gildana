@@ -116,8 +116,8 @@ export default async function CampaignPage({ params, searchParams }: { params: P
         <div className="card">
           <Chart height={240} option={lineOption(series.map((d) => d.date), [
             { name: t.spendLabel, data: series.map((d) => d.spend), type: "bar", color: meta.color },
-            { name: t.cpl, data: series.map((d) => d.cpl), axis: 1, color: "#c4973a" },
-            { name: t.ctr, data: series.map((d) => d.ctr), axis: 1, color: "#16a34a" },
+            { name: t.cpl, data: series.map((d) => d.cpl), axis: 1, color: "#12B76A" },
+            { name: t.ctr, data: series.map((d) => d.ctr), axis: 1, color: "#3B9EEB" },
           ], [scope.currency, ""])} />
         </div>
 
@@ -224,7 +224,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
               <h3 className="mb-2 text-sm font-semibold">{DIM_LABEL[d] ?? d}</h3>
               <Chart height={200} option={barOption(sorted.map((r) => r.value), [
                 { name: t.spendLabel, data: sorted.map((r) => r.m.spend), color: meta.color },
-                { name: cur.leads ? t.leads : t.conversions, data: sorted.map((r) => (cur.leads ? r.m.leads : r.m.conversions)), color: "#c4973a" },
+                { name: cur.leads ? t.leads : t.conversions, data: sorted.map((r) => (cur.leads ? r.m.leads : r.m.conversions)), color: "#12B76A" },
               ])} />
               <DataTable search={false} currency={scope.currency} initialSort="spend"
                 cols={[{ key: "bucket", label: DIM_LABEL[d] ?? d }, { key: "spend", label: "Spend", fmt: "money" }, { key: "impressions", label: "Impr.", fmt: "compact" }, { key: "ctr", label: "CTR", fmt: "pct" }, { key: "conversions", label: "Conv.", fmt: "num" }, { key: "cpa", label: "CPA", fmt: "money2" }, { key: "share", label: "Spend %", fmt: "pct" }]}
