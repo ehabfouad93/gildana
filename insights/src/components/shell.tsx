@@ -19,6 +19,8 @@ export async function Shell({ children }: { children: React.ReactNode }) {
   const v = await getViewer();
   const t = await getDict();
   const lang = await getLang();
+  // Requests nobody has picked up yet: the badge on Admin → Join requests.
+  const newJoins = v?.isAdmin ? await db.joinRequest.count({ where: { status: "new" } }) : 0;
   const client = v?.clientId ? await db.client.findUnique({ where: { id: v.clientId }, select: { name: true, onboardedAt: true, logoUrl: true } }) : null;
 
   const nav = (
@@ -49,6 +51,7 @@ export async function Shell({ children }: { children: React.ReactNode }) {
             {v.isAdmin && <NavLink href="/admin/team">Gildana team</NavLink>}
             {v.isAdmin && <NavLink href="/admin/platforms">Platforms</NavLink>}
             {v.isAdmin && <NavLink href="/admin/access">Access requests</NavLink>}
+            {v.isAdmin && <NavLink href="/admin/requests">Join requests{newJoins > 0 && <span className="ms-2 rounded-full bg-accent px-1.5 text-[10px] font-semibold text-white">{newJoins}</span>}</NavLink>}
             {v.isAdmin && <NavLink href="/admin/health">{t.health}</NavLink>}
             {client && <form action={exitWorkspaceAction}><button className="block w-full rounded-lg px-3 py-2 text-start text-sm text-side-ink hover:bg-white/5 hover:text-white">← Leave {client.name}</button></form>}
           </nav>
