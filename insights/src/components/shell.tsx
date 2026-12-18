@@ -318,7 +318,17 @@ export async function Shell({ children }: { children: React.ReactNode }) {
  * its own row, and its freshness shows as "● Updated 12 min ago" with Ask AI and
  * Share report next to it.
  */
-export async function PageHeader({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
+export async function PageHeader({ title, sub, children, crumbs, badges, before, share = "/reports" }: {
+  title: string; sub?: string; children?: React.ReactNode;
+  /** "Campaigns / Meta / …" above the title. */
+  crumbs?: { label: string; href?: string }[];
+  /** Pills after the title (status, verdict…). */
+  badges?: React.ReactNode;
+  /** A pill before the title (the platform). */
+  before?: React.ReactNode;
+  /** Where "Share report" goes; false hides it. */
+  share?: string | false;
+}) {
   const kids = Children.toArray(children);
   const filters = kids.find((k): k is React.ReactElement<React.ComponentProps<typeof Filters>> => isValidElement(k) && k.type === Filters);
   const rest = kids.filter((k) => k !== filters);
@@ -329,7 +339,16 @@ export async function PageHeader({ title, sub, children }: { title: string; sub?
     <div className="mb-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{title}</h1>
+          {crumbs && (
+            <div className="mb-1 flex flex-wrap items-center gap-1 text-[13px] text-muted">
+              {crumbs.map((c, i) => <span key={i} className="flex items-center gap-1">{i > 0 && <span>/</span>}{c.href ? <Link href={c.href} className="hover:text-ink">{c.label}</Link> : <span className="text-ink">{c.label}</span>}</span>)}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {before}
+            <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{title}</h1>
+            {badges}
+          </div>
           {sub && <p className="mt-[3px] text-[13px] text-muted">{sub}</p>}
         </div>
         {(rest.length > 0 || filters) && (
@@ -339,8 +358,8 @@ export async function PageHeader({ title, sub, children }: { title: string; sub?
             {v && v.clientId && canFeature(v, "general.ai_chat") && (
               <Link href="/ask" className="inline-flex items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3.5 py-2 text-[13px] font-semibold hover:bg-mint"><Icon name="ask" size={15} className="text-accent" />{ar ? "اسأل الذكاء الاصطناعي" : "Ask AI"}</Link>
             )}
-            {v && v.clientId && canUse(v, "reports") && (
-              <Link href="/reports" className="inline-flex items-center rounded-[10px] bg-forest px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90">{ar ? "مشاركة التقرير" : "Share report"}</Link>
+            {share && v && v.clientId && canUse(v, "reports") && (
+              <Link href={share} className="inline-flex items-center rounded-[10px] bg-forest px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90">{ar ? "مشاركة التقرير" : "Share report"}</Link>
             )}
           </div>
         )}

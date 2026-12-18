@@ -2,8 +2,10 @@ import { delta, type Derived } from "@/lib/metrics";
 import { money, num } from "@/lib/format";
 
 /** The "In plain words" banner from the design: a kicker, one serif headline, a few dotted lines and an optional handwritten note. */
-export function Story({ kick, title, lines, note }: {
+export function Story({ kick, title, lines, note, actions }: {
   kick: string; title: React.ReactNode; lines: { tone: "good" | "bad" | "info"; text: React.ReactNode }[]; note?: { text: string; by: string };
+  /** Buttons under the lines. */
+  actions?: React.ReactNode;
 }) {
   const dot = { good: "#12B76A", bad: "#F0705A", info: "#3B9EEB" };
   return (
@@ -20,6 +22,7 @@ export function Story({ kick, title, lines, note }: {
             ))}
           </ul>
         )}
+        {actions && <div className="mt-3.5 flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {note && <div className="note max-w-xs justify-self-end">“{note.text}”<small>{note.by}</small></div>}
     </section>

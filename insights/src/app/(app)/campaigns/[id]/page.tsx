@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Chart } from "@/components/chart";
-import { barOption, heatOption, lineOption } from "@/components/charts";
+import { barOption, dayByDayOption, heatOption, lineOption } from "@/components/charts";
+import { Story } from "@/components/story";
+import { verdict } from "@/lib/campaign-verdict";
+import { delta } from "@/lib/metrics";
 import { CreativeCard } from "@/components/creative";
 import { Filters } from "@/components/filters";
 import { KpiGrid, fmtMetric } from "@/components/kpi";
@@ -16,10 +19,10 @@ import { CurrencySwitch, currencyMode } from "@/components/currency-switch";
 import type { EntityFilter } from "@/lib/entity-filter";
 import { db } from "@/lib/db";
 import { convert, fxTable, fxUpdatedAt } from "@/lib/fx";
-import { money } from "@/lib/format";
+import { compact, money } from "@/lib/format";
 import { pageContext, qs, type SP } from "@/lib/page";
 import { PLATFORM_META } from "@/lib/platforms";
-import { adSetTable, adTable, audienceInsights, breakdown, daily, keywordTable, leadSegments, placementTable, searchTermTable, splitTests, totals, campaignTags, type Scope } from "@/lib/queries";
+import { adSetTable, adTable, audienceInsights, breakdown, daily, keywordTable, leadSegments, placementTable, searchTermTable, splitTests, totals, campaignTags, campaignWeeks, type Scope } from "@/lib/queries";
 import { STAGES, STAGE_LABEL, stageOf } from "@/lib/funnel";
 import { setCampaignTagsAction, setStageAction } from "@/app/actions/tags";
 import { canEdit, canFeature, canUse } from "@/lib/tenancy";
@@ -87,38 +90,146 @@ export default async function CampaignPage({ params, searchParams }: { params: P
   const myTags = (await campaignTags(c.client.id, [id])).get(id) ?? [];
   const keep = { days: c.one("days"), from: c.one("from"), to: c.one("to"), cur: c.one("cur"), set: c.one("set"), ad: c.one("ad") };
 
+  // ── The plain-words story, the verdict, the changes on the chart and the CRM funnel ──
+  const camR = curMode === "account" ? await totals({ ...scope, currency: c.scope.currency }, range, where, "CAMPAIGN") : cur;
+  const [ws, weekMap, activeCount, changes, openActions] = await Promise.all([
+    totals(c.scope, range),
+    campaignWeeks(c.scope, range.to, [id]),
+    db.campaign.count({ where: { accountId: { in: c.scope.accountIds }, status: "ACTIVE" } }),
+    db.action.findMany({ where: { clientId: c.client.id, entityId: { in: [id, ...allSets.map((x) => x.id), ...allAds.map((x) => x.id)] }, status: "applied", decidedAt: { gte: toDate(range.from), lte: new Date(`${range.to}T23:59:59Z`) } }, orderBy: { decidedAt: "asc" }, take: 6 }),
+    canUse(c.viewer, "actions") ? db.action.count({ where: { clientId: c.client.id, entityId: { in: [id, ...allSets.map((x) => x.id), ...allAds.map((x) => x.id)] }, status: "proposed" } }) : 0,
+  ]);
+  const useLeads = cur.leads > 0;
+  const unit = useLeads ? "lead" : "conversion";
+  const res = (m: { leads: number; conversions: number }) => (useLeads ? m.leads : m.conversions);
+  const camCost = res(camR) > 0 ? camR.spend / res(camR) : null;
+  const wsCost = res(ws) > 0 ? ws.spend / res(ws) : null;
+  const diff = camCost != null && wsCost ? ((camCost - wsCost) / wsCost) * 100 : null;
+  const weeksArr = (weekMap.get(id) ?? []).map((k) => (useLeads ? k.leads : k.conversions));
+  const v = verdict({ spend: camR.spend, results: res(camR), weeks: weeksArr, active: campaign.status === "ACTIVE" }, wsCost, ws.spend / Math.max(1, activeCount));
+  const VB: Record<string, [string, string, string]> = { scale: ["↑ Scale", "#D9F7A8", "#0B2A1F"], keep: ["→ Keep", "#EEF1EE", "#3B4842"], watch: ["◷ Watch", "#FDF2DC", "#9A6A0C"], fix: ["! Fix", "#FDECE8", "#B4432F"], learning: ["· Learning", "#E4F1FC", "#1F6FB0"] };
+  const ctrD = delta(cur.ctr, before.ctr);
+  const money0 = (n: number) => money(n, scope.currency, 0);
+  const lines: { tone: "good" | "bad" | "info"; text: string }[] = [];
+  if (camCost != null && diff != null) lines.push({ tone: diff <= 0 ? "good" : "bad", text: `${res(cur).toLocaleString("en-US")} ${unit}s at ${money0(res(cur) ? cur.spend / res(cur) : 0)} each, ${Math.abs(Math.round(diff))}% ${diff <= 0 ? "below" : "above"} your average.` });
+  if (cur.frequency != null && cur.frequency >= 3.5) lines.push({ tone: "bad", text: `People saw these ads ${cur.frequency.toFixed(1)} times on average — watch for tired creatives.` });
+  if (ctrD != null && Math.abs(ctrD) >= 15) lines.push({ tone: ctrD > 0 ? "good" : "bad", text: `Clicks per view ${ctrD > 0 ? "rose" : "fell"} ${Math.abs(Math.round(ctrD))}% against the period before.` });
+
+  // From view to sale: ad numbers, then what the CRM knows about this campaign's leads.
+  const crm = canUse(c.viewer, "customers") && leadCount > 0
+    ? await (async () => {
+      const ids = (await db.lead.findMany({ where: { campaignId: id, customerId: { not: null } }, select: { customerId: true }, distinct: ["customerId"] })).map((l) => l.customerId!);
+      if (!ids.length) return null;
+      return db.customer.findMany({ where: { clientId: c.client.id, id: { in: ids } }, select: { stage: true } });
+    })().catch(() => null)
+    : null;
+  const stageN = (list: string[]) => (crm ?? []).filter((g) => list.includes(g.stage)).length;
+  const qualified = stageN(["qualified", "meeting_booked", "meeting_attended", "reservation", "purchase", "owner"]);
+  const sold = stageN(["purchase", "owner"]);
+  if (sold > 0) lines.push({ tone: "info", text: `${sold} ${sold === 1 ? "sale" : "sales"} so far from these ${unit}s (from your CRM).` });
+  const funnel = [
+    { k: "Impressions", n: cur.impressions, color: "#12B76A", note: "" },
+    { k: "Clicks", n: cur.clicks, color: "#0E9384", note: cur.ctr != null ? `${cur.ctr.toFixed(2)}% clicked` : "" },
+    { k: useLeads ? "Leads" : "Conversions", n: res(cur), color: "#2ED3B7", note: cur.clicks ? `${((res(cur) / cur.clicks) * 100).toFixed(1)}% of clicks` : "" },
+    ...(crm && res(cur) ? [
+      { k: "Qualified", n: qualified, color: "#3B9EEB", note: `${Math.round((qualified / Math.max(1, leadCount)) * 100)}% of leads · CRM` },
+      { k: "Sold", n: sold, color: "#F3B547", note: "CRM" },
+    ] : []),
+  ];
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dl = (d: string) => `${+d.slice(8, 10)} ${MON[+d.slice(5, 7) - 1]}`;
+  const KIND_TEXT: Record<string, string> = { pause: "Paused", start: "Switched on", budget: "Budget changed", launch: "Launched" };
+  const marks = changes.map((a, i) => ({ a, n: i + 1, at: series.findIndex((d) => d.date === a.decidedAt!.toISOString().slice(0, 10)) })).filter((x) => x.at >= 0);
+
   return (
     <>
-      <PageHeader title={campaign.name} sub={`${meta.label} · ${campaign.account.name} · ${campaign.account.company?.name ?? ""} · ${campaign.status} · ${campaign.objective}${campaign.dailyBudget ? ` · ${money(Number(campaign.dailyBudget), campaign.account.currency)}/day` : ""}`}>
+      <PageHeader title={campaign.name}
+        crumbs={[{ label: "Campaigns", href: `/campaigns${qs({ days: c.one("days"), from: c.one("from"), to: c.one("to") })}` }, { label: meta.label, href: `/campaigns?platform=${meta.slug}` }, { label: campaign.name }]}
+        before={<span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 py-1 text-[13px] font-semibold"><i className="h-2 w-2 rounded-full" style={{ background: meta.color }} />{meta.label}</span>}
+        badges={<>
+          <span className={`rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${campaign.status === "ACTIVE" ? "bg-[#E3F7EC] text-good" : "bg-[#EEF1EE] text-[#55625B]"}`}>{campaign.status === "ACTIVE" ? "Active" : campaign.status ? campaign.status.charAt(0) + campaign.status.slice(1).toLowerCase() : "—"}</span>
+          <span className="rounded-full px-2.5 py-0.5 text-[13px] font-semibold" style={{ background: VB[v][1], color: VB[v][2] }}>{VB[v][0]}</span>
+        </>}
+        share={canFeature(c.viewer, "campaigns.share") ? `/reports?campaign=${id}` : false}
+        sub={[campaign.account.name, campaign.account.company?.name, campaign.objective && `${campaign.objective.replace(/^OUTCOME_/, "").replace(/_/g, " ").toLowerCase()} objective`, campaign.dailyBudget && `${money(Number(campaign.dailyBudget), campaign.account.currency, 0)} a day`, campaign.startDate && `running since ${dl(campaign.startDate.toISOString().slice(0, 10))}`].filter(Boolean).join(" · ")}>
+        {campaign.platform === "META" && canEdit(c.viewer) && canFeature(c.viewer, "campaigns.create") && <Link href={`/campaigns/new?from=${id}`} className="inline-flex items-center rounded-[10px] border border-line bg-panel px-3.5 py-2 text-[13px] font-semibold hover:bg-mint no-print">Copy as new campaign</Link>}
         <Filters t={t} companies={[]} range={range} days={c.one("days")} showPlatform={false} extra={{ tab }} />
-        {canFeature(c.viewer, "campaigns.share") && canUse(c.viewer, "reports") && <Link href={`/reports?campaign=${id}`} className="btn-ghost no-print">Share report</Link>}
-        {campaign.platform === "META" && canEdit(c.viewer) && canFeature(c.viewer, "campaigns.create") && <Link href={`/campaigns/new?from=${id}`} className="btn-ghost no-print">Copy as new campaign</Link>}
       </PageHeader>
-      <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+      <div className="-mt-2 mb-4 flex flex-wrap items-center gap-x-5 gap-y-2">
         <CurrencySwitch sp={c.sp} mode={curMode} account={campaign.account.currency} reporting={c.scope.currency} rate={fxNote} />
         {canFeature(c.viewer, "campaigns.tags") && (c.tags.length > 0 || myTags.length > 0) && (
-          <form action={setCampaignTagsAction} className="no-print flex flex-wrap items-center gap-2 text-xs">
+          <form action={setCampaignTagsAction} className="no-print flex flex-wrap items-center gap-1.5 text-[13px]">
             <input type="hidden" name="campaignId" value={id} />
-            <span className="text-muted">Tags</span>
+            <span className="me-1 text-muted">Tags</span>
             {c.tags.map((g) => (
-              <label key={g.id} className="pill cursor-pointer bg-bg">
-                <input type="checkbox" className="me-1" name="tagId" value={g.id} defaultChecked={myTags.some((x) => x.id === g.id)} disabled={!mayTag} />{g.name}
+              <label key={g.id} className="cursor-pointer rounded-lg border border-line bg-panel px-2.5 py-1 has-[:checked]:border-[#BFE7CF] has-[:checked]:bg-[#E3F7EC] has-[:checked]:font-semibold has-[:checked]:text-good">
+                <input type="checkbox" className="sr-only" name="tagId" value={g.id} defaultChecked={myTags.some((x) => x.id === g.id)} disabled={!mayTag} />{g.name}
               </label>
             ))}
-            {mayTag && <button className="btn-ghost !py-0.5">Save</button>}
+            {mayTag && <button className="grid h-7 w-7 place-items-center rounded-lg border border-dashed border-line text-accent" title="Save tags">✓</button>}
           </form>
         )}
       </div>
 
       <div className="space-y-4">
+        {(lines.length > 0 || camCost != null) && (
+          <Story kick="In plain words"
+            title={camCost == null ? <>This campaign spent {money0(cur.spend)} and has <em>no {unit}s</em> yet.</>
+              : diff != null && diff <= -10 ? <>One of your <em>cheaper {unit} sources</em>{v === "scale" ? ", and it still has room to grow." : " this period."}</>
+              : diff != null && diff >= 20 ? <>Each {unit} here costs <em>{Math.round(diff)}% more</em> than your average.</>
+              : <>Costs here are <em>close to your average</em>.</>}
+            lines={lines}
+            actions={<>
+              <Link href={`/campaigns/${id}${qs(keep, { tab: "ads" })}`} className="rounded-[10px] bg-brand px-3 py-1.5 text-[13px] font-semibold text-white hover:opacity-90">See its ads</Link>
+              {openActions > 0 && <Link href="/actions" className="rounded-[10px] border border-line bg-panel px-3 py-1.5 text-[13px] font-semibold hover:bg-mint">{openActions} {openActions === 1 ? "suggestion" : "suggestions"} to review</Link>}
+            </>} />
+        )}
+
         <KpiGrid cur={cur} prev={before} series={series} currency={scope.currency} t={t} keys={["spend", "impressions", "reach", "clicks", "ctr", "cpc", "cpm", "frequency", "conversions", "leads", "cpl", "roas"]} />
 
-        <div className="card">
-          <Chart height={240} option={lineOption(series.map((d) => d.date), [
-            { name: t.spendLabel, data: series.map((d) => d.spend), type: "bar", color: meta.color },
-            { name: t.cpl, data: series.map((d) => d.cpl), axis: 1, color: "#12B76A" },
-            { name: t.ctr, data: series.map((d) => d.ctr), axis: 1, color: "#3B9EEB" },
-          ], [scope.currency, ""])} />
+        <div className="grid gap-4 xl:grid-cols-[1.7fr_1fr]">
+          <div className="card !px-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold">Day by day</h3>
+              <div className="flex flex-wrap gap-3.5 text-xs text-muted">
+                <span className="flex items-center gap-1.5"><i className="h-[9px] w-[9px] rounded-[3px] bg-[#7DD8A8]" />{t.spendLabel}</span>
+                <span className="flex items-center gap-1.5"><i className="h-[3px] w-3 rounded bg-[#F3B547]" />{useLeads ? t.cpl : t.cpa}</span>
+                <span className="flex items-center gap-1.5"><i className="h-[3px] w-3 rounded bg-[#3B9EEB]" />{t.ctr}</span>
+                {marks.length > 0 && <span className="flex items-center gap-1.5"><i className="h-[9px] w-[9px] rounded-full bg-ink" />Changes</span>}
+              </div>
+            </div>
+            <Chart height={280} option={dayByDayOption(series.map((d) => dl(d.date)), series.map((d) => d.spend), series.map((d) => (useLeads ? d.cpl : d.cpa)), series.map((d) => d.ctr), marks.map((m) => ({ at: m.at, n: m.n })), [t.spendLabel, useLeads ? t.cpl : t.cpa, t.ctr])} />
+            {marks.length > 0 && (
+              <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                {marks.slice(0, 3).map((m) => (
+                  <div key={m.a.id} className="flex items-center gap-2.5 rounded-xl bg-bg px-3 py-2 text-[13px]">
+                    <b className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-ink text-[11px] text-white">{m.n}</b>
+                    <span className="truncate">{KIND_TEXT[m.a.kind] ?? m.a.kind} · {m.a.entityName}</span>
+                    <small className="ms-auto shrink-0 text-[11px] text-muted">{dl(m.a.decidedAt!.toISOString().slice(0, 10))}</small>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="card !px-5">
+            <div className="flex items-center justify-between"><h3 className="text-[15px] font-semibold">From view to sale</h3><span className="text-[13px] text-muted">{crm ? "ads + CRM" : "ads"}</span></div>
+            <div className="mt-4 grid gap-3">
+              {funnel.map((f) => (
+                <div key={f.k} className="grid grid-cols-[86px_1fr] items-start gap-3">
+                  <span className="pt-1.5 text-[13.5px]">{f.k}</span>
+                  <div>
+                    <div className="h-8 overflow-hidden rounded-lg bg-[#F0F2EE]">
+                      <div className="flex h-full min-w-[56px] items-center rounded-lg px-3 text-[13px] font-bold italic text-white" style={{ width: `${funnel[0].n ? Math.max(14, Math.min(100, Math.pow(f.n / funnel[0].n, 0.16) * 100)) : 14}%`, background: f.color }}>
+                        {f.n >= 10000 ? compact(f.n) : f.n.toLocaleString("en-US")}
+                      </div>
+                    </div>
+                    {f.note && <small className="mt-1 block text-xs text-muted">{f.note}</small>}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {crm && <p className="mt-4 text-xs text-muted">Qualified and sold come from your CRM, matched to this campaign&apos;s leads.</p>}
+          </div>
         </div>
 
         <nav className="no-print flex flex-wrap items-end gap-1 border-b border-line">

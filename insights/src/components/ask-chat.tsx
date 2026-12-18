@@ -7,10 +7,10 @@ import { Markdown } from "@/components/markdown";
 const PERIODS: [string, string][] = [["7", "Last 7 days"], ["14", "Last 14 days"], ["30", "Last 30 days"], ["90", "Last 90 days"]];
 
 /** Chat about the workspace's own numbers. Each question is answered from a data pack built on the server for this user. */
-export function AskChat({ companies, examples, defaultDays }: { companies: { id: string; name: string }[]; examples: string[]; defaultDays: string }) {
+export function AskChat({ companies, examples, defaultDays, initial = "" }: { companies: { id: string; name: string }[]; examples: string[]; defaultDays: string; initial?: string }) {
   const [turns, setTurns] = useState<(Turn & { by?: string; error?: boolean; suggestions?: Suggestion[] })[]>([]);
   const [added, setAdded] = useState<Set<string>>(new Set());
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initial);
   const [days, setDays] = useState(defaultDays);
   const [company, setCompany] = useState("");
   const [pending, start] = useTransition();

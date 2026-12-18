@@ -138,6 +138,25 @@ export async function campaignTable(scope: Scope, r: Range, filter: { platform?:
     .sort((a, b) => b.m.spend - a.m.spend);
 }
 
+/** Each campaign's spend and results per week, for the last `weeks` weeks up to `end` (oldest first). */
+export async function campaignWeeks(scope: Scope, end: string, ids: string[], weeks = 8) {
+  const out = new Map<string, { spend: number; leads: number; conversions: number }[]>();
+  if (!ids.length) return out;
+  const endD = new Date(`${end}T00:00:00Z`);
+  const from = new Date(endD.getTime() - (weeks * 7 - 1) * 86_400_000).toISOString().slice(0, 10);
+  const { rows } = await grouped(scope, { from, to: end }, "CAMPAIGN", ["entityId", "date"], { entityId: { in: ids } });
+  for (const [key, t] of rows) {
+    const [id, date] = key.split("|");
+    const w = Math.min(weeks - 1, Math.max(0, weeks - 1 - Math.floor((endD.getTime() - Date.parse(`${date}T00:00:00Z`)) / (7 * 86_400_000))));
+    const arr = out.get(id) ?? Array.from({ length: weeks }, () => ({ spend: 0, leads: 0, conversions: 0 }));
+    arr[w].spend += t.spend;
+    arr[w].leads += t.leads;
+    arr[w].conversions += t.conversions;
+    out.set(id, arr);
+  }
+  return out;
+}
+
 export async function adSetTable(scope: Scope, r: Range, campaignId: string) {
   const e = scope.entity;
   // Under an ad-set or ad filter, only those ad sets (an ad's ad set) are listed.
