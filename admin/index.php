@@ -258,6 +258,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'save') {
         }
     }
 
+    /* Gildana Insights: "Request to join" section */
+    $data['insights'] = [
+        'enabled'    => !empty($_POST['insights_enabled']),
+        'eyebrow'    => trim((string) ($_POST['insights_eyebrow'] ?? '')),
+        'title'      => trim((string) ($_POST['insights_title'] ?? '')),
+        'title_gold' => trim((string) ($_POST['insights_title_gold'] ?? '')),
+        'lede'       => trim((string) ($_POST['insights_lede'] ?? '')),
+        'points'     => array_values(array_filter(array_map('trim', preg_split('~\R~', (string) ($_POST['insights_points'] ?? ''))), fn($p) => $p !== '')),
+        'app_url'    => rtrim(trim((string) ($_POST['insights_app_url'] ?? '')), '/'),
+        'tour_label' => trim((string) ($_POST['insights_tour_label'] ?? '')),
+        'form_title' => trim((string) ($_POST['insights_form_title'] ?? '')),
+        'success'    => trim((string) ($_POST['insights_success'] ?? '')),
+    ];
+
     /* contact */
     $data['contact'] = [
         'eyebrow' => trim((string) ($_POST['contact_eyebrow'] ?? '')),
@@ -439,6 +453,7 @@ $ico = [
       <a class="sb-link" href="#hero"><?= $ico['hero'] ?> Hero</a>
       <a class="sb-link" href="#stats"><?= $ico['stats'] ?> Stats</a>
       <a class="sb-link" href="#services"><?= $ico['services'] ?> Services</a>
+      <a class="sb-link" href="#insights"><?= $ico['stats'] ?> Insights</a>
       <a class="sb-link" href="#portfolio"><?= $ico['portfolio'] ?> Portfolio</a>
       <a class="sb-link" href="#testimonials"><?= $ico['test'] ?> Testimonials</a>
       <a class="sb-link" href="#clients"><?= $ico['clients'] ?> Clients</a>
@@ -679,6 +694,29 @@ $ico = [
 
     <!-- CONTACT -->
     <?php $ciNext = count($contactInfo); ?>
+    <?php $ins = insights_section($data); ?>
+    <div class="panel" id="insights">
+      <?php panel_header($ico['stats'], 'Insights: Request to join'); ?>
+      <div class="panel-body">
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
+          <input type="checkbox" name="insights_enabled" value="1" <?= $ins['enabled'] ? 'checked' : '' ?>>
+          <span>Show this section on the website</span>
+        </label>
+        <div class="grid g2">
+          <?php text_field('insights_eyebrow', 'Eyebrow', (string) $ins['eyebrow']); ?>
+          <?php text_field('insights_app_url', 'Insights address (the form is sent here)', (string) $ins['app_url'], 'url'); ?>
+          <?php text_field('insights_title', 'Title', (string) $ins['title']); ?>
+          <?php text_field('insights_title_gold', 'Gold title', (string) $ins['title_gold']); ?>
+          <?php textarea_field('insights_lede', 'Paragraph', (string) $ins['lede'], 3); ?>
+          <?php textarea_field('insights_points', 'Points (one per line)', implode("\n", $ins['points']), 4); ?>
+          <?php text_field('insights_tour_label', 'Tour link label', (string) $ins['tour_label']); ?>
+          <?php text_field('insights_form_title', 'Form title', (string) $ins['form_title']); ?>
+          <?php textarea_field('insights_success', 'Thank-you message', (string) $ins['success'], 2); ?>
+        </div>
+        <p style="margin-top:10px;font-size:12px;opacity:.7">Requests land in Insights → Admin → Join requests. The address must be the Insights app, and Insights must list this website in JOIN_FORM_ORIGINS.</p>
+      </div>
+    </div>
+
     <div class="panel" id="contact">
       <?php panel_header($ico['contact'], 'Contact Section'); ?>
       <div class="panel-body">

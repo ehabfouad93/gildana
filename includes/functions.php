@@ -263,3 +263,42 @@ function social_icon(string $key): string
     ];
     return $icons[$key] ?? $icons['instagram'];
 }
+
+/* ── Gildana Insights "Request to join" section ── */
+
+/** The section's text, with built-in defaults so it works before it is saved from the admin. */
+function insights_section(array $data): array
+{
+    $defaults = [
+        'enabled' => true,
+        'eyebrow' => 'Gildana Insights',
+        'title' => 'Every ad platform.',
+        'title_gold' => 'One dashboard.',
+        'lede' => 'Our own platform for brands and agencies: Meta, Google, TikTok, Snapchat, LinkedIn and programmatic in one live view, joined to your website, SEO, AI-search visibility and CRM, so you see what you spent, what it brought and what to do next.',
+        'points' => [
+            'All your ad accounts and currencies in one live report',
+            'The ad, interest and page behind every lead',
+            'Website analytics, heatmaps, SEO and AI-search visibility',
+            'Client reports by link, with approvals before launch',
+        ],
+        'app_url' => 'https://insights.gildana.net',
+        'tour_label' => 'See everything inside',
+        'form_title' => 'Request to join',
+        'success' => 'That\'s with us. We\'ll reply by email today or the next working day to book a short call and open your workspace.',
+    ];
+    $s = array_merge($defaults, is_array($data['insights'] ?? null) ? $data['insights'] : []);
+    $s['points'] = array_values(array_filter(array_map('strval', (array) $s['points']), fn($p) => trim($p) !== ''));
+    $s['app_url'] = rtrim(trim((string) $s['app_url']), '/');
+    // Only a real web address can receive the form.
+    if (!preg_match('~^https?://[^\s/?#]+~i', $s['app_url'])) $s['enabled'] = false;
+    return $s;
+}
+
+/** This page's own address without the query string: where Insights sends the visitor back after the form. */
+function current_page_url(): string
+{
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    $host = preg_replace('~[^A-Za-z0-9.:\-]~', '', (string) ($_SERVER['HTTP_HOST'] ?? 'gildana.net'));
+    $path = strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?') ?: '/';
+    return ($https ? 'https' : 'http') . '://' . $host . $path;
+}
