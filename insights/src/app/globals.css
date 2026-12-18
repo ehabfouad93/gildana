@@ -63,6 +63,16 @@ body { background: var(--bg); color: var(--ink); }
   .tbl tr:hover td { background: #f8faf6; }
   .num { @apply text-end tabular-nums; }
   .pill { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+  /* Filter chips (concept: white pills, the date one dark) */
+  .chip { @apply inline-flex max-w-72 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-panel py-[7px] ps-3 pe-3 text-[12.5px] text-ink transition hover:border-[#C9D3CC]; }
+  .chip-on { @apply border-forest bg-forest font-semibold text-white hover:border-forest; }
+  select.chip { field-sizing: content; appearance: none; -webkit-appearance: none; padding-inline-end: 28px; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2310201a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center; }
+  [dir="rtl"] select.chip { background-position: left 12px center; }
+  select.chip-on { background-color: var(--forest); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  select.chip option { color: #10201a; background: #fff; }
+  .seg { @apply flex rounded-lg bg-bg p-[3px]; }
+  .seg > * { @apply rounded-md px-2.5 py-1 text-xs text-muted; }
+  .seg > .on { @apply bg-panel font-semibold text-ink shadow-[0_1px_2px_rgba(0,0,0,.06)]; }
 
   /* Humanized pieces from the design: the plain-words banner and the handwritten note. */
   .story { @apply rounded-2xl border px-5 py-4; border-color: #e7e4d6; background: linear-gradient(120deg, #fbf8ef, #f2f7ec); }

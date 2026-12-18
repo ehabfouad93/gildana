@@ -99,7 +99,7 @@ export default async function Actions({ searchParams }: { searchParams: Promise<
                   <table className="tbl">
                     <tbody>
                       {open.filter((x) => x.accountId === aid).map((x) => (
-                        <tr key={x.id}>
+                        <tr key={x.id} id={`a-${x.id}`} className="scroll-mt-6 target:bg-mint">
                           <td className="!w-8">{canApply && <input type="checkbox" name="ids" value={x.id} form="todo-bulk" aria-label="Select" />}</td>
                           <td className="!whitespace-normal">
                             <div className="font-medium">{describe(x, a.currency)}</div>

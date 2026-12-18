@@ -54,7 +54,7 @@ export async function ReportBody({ spec, t, linkCampaigns = false }: { spec: Rep
         <div className="text-xs text-forest-ink">Generated {new Date().toISOString().slice(0, 16).replace("T", " ")} UTC</div>
       </div>
 
-      <KpiGrid cur={cur} prev={before} currency={scope.currency} t={t} keys={["spend", "impressions", "reach", "clicks", "ctr", "cpc", "cpm", "conversions", lead ? "leads" : "value", lead ? "cpl" : "cpa", "roas", "frequency"]} />
+      <KpiGrid cur={cur} prev={before} series={series} currency={scope.currency} t={t} keys={["spend", "impressions", "reach", "clicks", "ctr", "cpc", "cpm", "conversions", lead ? "leads" : "value", lead ? "cpl" : "cpa", "roas", "frequency"]} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className={`card ${sp ? "lg:col-span-2" : "lg:col-span-3"}`}>

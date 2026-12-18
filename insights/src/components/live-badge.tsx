@@ -24,9 +24,9 @@ export function LiveBadge({ updatedAt, syncing }: { updatedAt: string | null; sy
     return () => { clearInterval(tick); if (poll) clearInterval(poll); if (idle) clearInterval(idle); };
   }, [syncing, router]);
   return (
-    <span className="no-print inline-flex items-center gap-1.5 rounded-full bg-panel px-2.5 py-1 text-xs text-muted ring-1 ring-line" title="Ad platforms update their reporting every 15–30 minutes; this dashboard refreshes automatically.">
-      <span className={`h-2 w-2 rounded-full ${syncing ? "animate-pulse bg-blue-500" : "bg-green-500"}`} />
-      {syncing ? "Updating…" : "Live"} · updated {ago(updatedAt, now)}
+    <span className="no-print inline-flex items-center gap-1.5 text-xs text-muted" title="Ad platforms update their reporting every 15–30 minutes; this dashboard refreshes automatically.">
+      <span className={`h-[7px] w-[7px] rounded-full ${syncing ? "animate-pulse bg-[#3B9EEB] shadow-[0_0_0_3px_rgba(59,158,235,.18)]" : "bg-brand shadow-[0_0_0_3px_rgba(18,183,106,.18)]"}`} />
+      {syncing ? "Updating…" : `Updated ${ago(updatedAt, now)}`}
     </span>
   );
 }

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Brand } from "./brand";
+import { Hero, HeroNav } from "./hero/hero";
 import { JoinForm } from "@/components/join-form";
 
 /**
@@ -89,46 +89,8 @@ const FAQ = [
 export function Landing({ utm, referrer }: { utm: Record<string, string>; referrer: string }) {
   return (
     <div className="bg-white text-ink">
-      {/* ── Nav ── */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-forest/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <a href="#top" aria-label="Signalytics by Gildana"><Brand dark /></a>
-          <nav className="hidden items-center gap-6 text-sm text-forest-ink md:flex">
-            <a href="#features" className="hover:text-white">Features</a>
-            <a href="#how" className="hover:text-white">How it works</a>
-            <a href="#faq" className="hover:text-white">FAQ</a>
-          </nav>
-          <div className="flex items-center gap-2">
-            <Link href="/login" className="hidden rounded-lg px-3 py-2 text-sm text-forest-ink hover:text-white sm:inline">Sign in</Link>
-            <a href="#join" className="btn-lime whitespace-nowrap"><span className="sm:hidden">Join</span><span className="hidden sm:inline">Request to join</span></a>
-          </div>
-        </div>
-      </header>
-
-      {/* ── Hero ── */}
-      <section id="top" className="relative overflow-hidden bg-forest text-white">
-        <div className="pointer-events-none absolute -top-40 right-0 h-[480px] w-[480px] rounded-full bg-brand/25 blur-3xl" />
-        <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 md:py-24 lg:grid-cols-[1.05fr_1fr]">
-          <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 px-3 py-1 text-xs text-forest-ink">
-              <span className="h-1.5 w-1.5 rounded-full bg-brand" /> Marketing intelligence
-            </span>
-            <h1 className="mt-5 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
-              Every ad platform, your website and your customers. <span className="text-lime">One dashboard.</span>
-            </h1>
-            <p className="mt-5 max-w-xl text-lg text-forest-ink">
-              Signalytics brings Meta, Google, TikTok, Snapchat, LinkedIn and programmatic together with your website
-              analytics, SEO, AI-search visibility and CRM, so you can see what you spent, what it brought and what to do next.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <a href="#join" className="btn-lime !px-5 !py-3 !text-base">Request to join</a>
-              <a href="#features" className="inline-flex items-center rounded-lg border border-white/20 px-5 py-3 text-base text-white hover:bg-white/5">See what&apos;s inside</a>
-            </div>
-            <p className="mt-4 text-sm text-slate-400">For brands and for agencies managing many clients.</p>
-          </div>
-          <DashboardMock />
-        </div>
-      </section>
+      <HeroNav />
+      <Hero />
 
       {/* ── Platforms ── */}
       <section className="border-b border-line bg-bg">
@@ -164,7 +126,7 @@ export function Landing({ utm, referrer }: { utm: Record<string, string>; referr
       </section>
 
       {/* ── Features ── */}
-      <section id="features" className="scroll-mt-16 bg-bg">
+      <section id="features" className="scroll-mt-24 bg-bg">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-20">
           <div className="max-w-2xl">
             <div className="text-xs font-semibold uppercase tracking-wider text-accent">What&apos;s inside</div>
@@ -184,7 +146,7 @@ export function Landing({ utm, referrer }: { utm: Record<string, string>; referr
       </section>
 
       {/* ── Brands / agencies ── */}
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-20">
+      <section id="agencies" className="scroll-mt-24 mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-20">
         <div className="grid gap-6 md:grid-cols-2">
           <div className="rounded-2xl bg-forest p-8 text-white">
             <div className="text-xs font-semibold uppercase tracking-wider text-lime">For brands</div>
@@ -208,7 +170,7 @@ export function Landing({ utm, referrer }: { utm: Record<string, string>; referr
       </section>
 
       {/* ── How it works ── */}
-      <section id="how" className="scroll-mt-16 border-y border-line bg-bg">
+      <section id="how" className="scroll-mt-24 border-y border-line bg-bg">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-20">
           <div className="text-xs font-semibold uppercase tracking-wider text-accent">How it works</div>
           <h2 className="mt-2 text-3xl font-semibold tracking-tight">Live in days, set up with you</h2>
@@ -234,7 +196,7 @@ export function Landing({ utm, referrer }: { utm: Record<string, string>; referr
       </section>
 
       {/* ── FAQ ── */}
-      <section id="faq" className="scroll-mt-16 bg-bg">
+      <section id="faq" className="scroll-mt-24 bg-bg">
         <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6 md:py-20">
           <h2 className="text-center text-3xl font-semibold tracking-tight">Questions</h2>
           <div className="mt-8 divide-y divide-line rounded-2xl border border-line bg-white">
@@ -251,7 +213,7 @@ export function Landing({ utm, referrer }: { utm: Record<string, string>; referr
       </section>
 
       {/* ── Join ── */}
-      <section id="join" className="scroll-mt-16 bg-forest text-white">
+      <section id="join" className="scroll-mt-24 bg-forest text-white">
         <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-16 sm:px-6 md:py-24 lg:grid-cols-[0.9fr_1.1fr]">
           <JoinPitch />
           <JoinForm source="landing" utm={utm} referrer={referrer} />
@@ -285,53 +247,6 @@ export function JoinPitch({ heading = "h2" }: { heading?: "h1" | "h2" }) {
         <li className="flex gap-3"><span className="text-lime">✓</span> Website analytics, SEO and AI-search visibility included</li>
         <li className="flex gap-3"><span className="text-lime">✓</span> Read-only access by default: nothing changes in your accounts</li>
       </ul>
-    </div>
-  );
-}
-
-/** A drawn (not screenshotted) preview of the overview page. */
-function DashboardMock() {
-  const bars = [38, 52, 45, 61, 58, 72, 66, 80, 74, 88, 83, 95];
-  const split = [
-    { name: "Meta", pct: 46, color: "#12B76A" },
-    { name: "Google Ads", pct: 31, color: "#0E9384" },
-    { name: "TikTok", pct: 14, color: "#2ED3B7" },
-    { name: "LinkedIn", pct: 9, color: "#3B9EEB" },
-  ];
-  return (
-    <div className="relative" aria-hidden="true">
-      <div className="rounded-2xl border border-white/10 bg-white p-4 text-ink shadow-2xl sm:p-5">
-        <div className="flex items-center justify-between">
-          <div className="text-sm font-semibold">Overview · last 30 days</div>
-          <div className="flex gap-1"><span className="h-2.5 w-2.5 rounded-full bg-line" /><span className="h-2.5 w-2.5 rounded-full bg-line" /><span className="h-2.5 w-2.5 rounded-full bg-line" /></div>
-        </div>
-        <div className="mt-4 grid grid-cols-3 gap-2">
-          {[["Spend", "$48,210", "+12%"], ["Leads", "2,914", "+18%"], ["Cost / lead", "$16.54", "−5%"]].map(([k, v, d]) => (
-            <div key={k} className="rounded-lg border border-line p-2.5">
-              <div className="text-[11px] text-muted">{k}</div>
-              <div className="text-base font-semibold tabular-nums">{v}</div>
-              <div className="text-[11px] text-good">{d}</div>
-            </div>
-          ))}
-        </div>
-        <div className="mt-4 flex h-28 items-end gap-1.5 rounded-lg bg-bg p-2">
-          {bars.map((h, i) => <div key={i} className="flex-1 rounded-t bg-accent/80" style={{ height: `${h}%` }} />)}
-        </div>
-        <div className="mt-4 space-y-2">
-          {split.map((s) => (
-            <div key={s.name} className="flex items-center gap-2 text-xs">
-              <span className="w-20 text-muted">{s.name}</span>
-              <div className="h-2 flex-1 rounded-full bg-bg"><div className="h-2 rounded-full" style={{ width: `${s.pct}%`, background: s.color }} /></div>
-              <span className="w-8 text-end tabular-nums">{s.pct}%</span>
-            </div>
-          ))}
-        </div>
-      </div>
-      <p className="mt-2 text-end text-[11px] text-slate-500">Example data</p>
-      <div className="mt-3 max-w-sm rounded-xl border border-white/10 bg-white p-3 text-ink shadow-xl">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-accent">✦ Next best action</div>
-        <p className="mt-1 text-xs text-muted">Ad set “Lookalike 3%” spends 22% of budget at 2× your cost per lead. Move $600/day to “Interest: Real estate”.</p>
-      </div>
     </div>
   );
 }

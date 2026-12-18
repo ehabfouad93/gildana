@@ -1,17 +1,27 @@
 import Link from "next/link";
+import { Children, cache, cloneElement, isValidElement } from "react";
 import { exitWorkspaceAction } from "@/app/actions/admin";
 import { logoutAction, setLangAction } from "@/app/actions/auth";
 import { db } from "@/lib/db";
+import { addDays, previousRange, ymd } from "@/lib/dates";
+import { convert, fxTable } from "@/lib/fx";
+import { delta } from "@/lib/metrics";
+import { totals } from "@/lib/queries";
 import { getDict, getLang } from "@/lib/i18n";
 import type { ModuleKey } from "@/lib/modules";
 import { PLATFORM_META } from "@/lib/platforms";
 import { ROLE_LABEL, accessWhere, canFeature, canManageTeam, canUse, getViewer, type Viewer } from "@/lib/tenancy";
 import { Brand } from "./brand";
+import { Filters } from "./filters";
+import { LiveBadge } from "./live-badge";
 import { Icon, type IconName } from "./icons";
 import { MobileNav } from "./mobile-nav";
 import { ChipLink, IconLink, NavLink } from "./nav-link";
 
 type Dict = Awaited<ReturnType<typeof getDict>>;
+
+/** One viewer lookup per request, shared by the shell and the page header. */
+const viewer = cache(getViewer);
 
 /** The sidebar's groups, in the order of the design. Each row shows only if the user was given that section. */
 const GROUPS: { label: (t: Dict) => string; items: { key: ModuleKey; path: string; icon: IconName; label: (t: Dict) => string }[] }[] = [
@@ -60,7 +70,72 @@ async function workspaceSignals(v: Viewer, clientId: string) {
   const broken = accounts.filter((a) => a.syncError || a.connection.status !== "active").length;
   const last = accounts.reduce<Date | null>((m, a) => (a.lastSyncAt && (!m || a.lastSyncAt > m) ? a.lastSyncAt : m), null);
   const platforms = [...new Set(accounts.map((a) => a.platform))];
-  return { count: accounts.length, broken, last, platforms, open, done };
+  const rows = await rowSignals(v, clientId, ids).catch(() => ({} as RowSignals));
+  return { count: accounts.length, broken, last, platforms, open, done, rows };
+}
+
+type RowSignals = { perf?: number | null; campaigns?: number; audiences?: number; newCustomers?: number; pacing?: { share: number; ahead: boolean } };
+
+/**
+ * The small signals on the right of the sidebar rows (design: "+16%", "42",
+ * "● +38 new", a pacing bar). Each one only when the user has that section.
+ */
+async function rowSignals(v: Viewer, clientId: string, ids: string[]): Promise<RowSignals> {
+  if (!ids.length) return {};
+  const client = await db.client.findUnique({ where: { id: clientId }, select: { reportingCurrency: true } });
+  const scope = { accountIds: ids, currency: client?.reportingCurrency ?? "USD" };
+  const today = ymd(new Date());
+  const last30 = { from: addDays(today, -29), to: today };
+  const week = new Date(Date.now() - 7 * 86_400_000);
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const [perf, campaigns, audiences, newCustomers, pacing] = await Promise.all([
+    canUse(v, "performance") ? Promise.all([totals(scope, last30), totals(scope, previousRange(last30))]).then(([a, b]) => {
+      const lead = a.leads > 0;
+      return delta(lead ? a.leads : a.conversions, lead ? b.leads : b.conversions);
+    }) : undefined,
+    canUse(v, "campaigns") ? db.campaign.count({ where: { accountId: { in: ids }, status: "ACTIVE" } }) : undefined,
+    canUse(v, "audiences") ? db.audience.count({ where: { clientId, status: "active" } }) : undefined,
+    canUse(v, "customers") && !v.access ? db.customer.count({ where: { clientId, firstSeenAt: { gte: week } } }) : undefined,
+    canUse(v, "spend") ? (async () => {
+      const budgets = await db.budget.findMany({ where: { company: { clientId }, month: new Date(`${monthStart}T00:00:00Z`) }, select: { amount: true, currency: true, platform: true } });
+      if (!budgets.length) return undefined;
+      const fx = await fxTable();
+      const overall = budgets.filter((b) => b.platform == null);
+      const use = overall.length ? overall : budgets;
+      const budget = use.reduce((x, b) => x + convert(Number(b.amount), b.currency, scope.currency, fx), 0);
+      if (budget <= 0) return undefined;
+      const spent = (await totals(scope, { from: monthStart, to: today })).spend;
+      const dim = new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7), 0)).getUTCDate();
+      const share = spent / budget;
+      return { share, ahead: share > (+today.slice(8, 10) / dim) * 1.1 };
+    })() : undefined,
+  ]);
+  return { perf, campaigns, audiences, newCustomers, pacing };
+}
+
+const Count = ({ n }: { n: number }) => <span className="rounded-full bg-bg px-1.5 text-[11px] font-semibold tabular-nums text-muted">{n}</span>;
+const Dot = ({ color, children }: { color: string; children: React.ReactNode }) => (
+  <span className="flex items-center gap-1.5 text-[11px] text-muted"><i className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />{children}</span>
+);
+
+/** What goes on the right of one sidebar row. */
+function rowRight(key: ModuleKey, r: RowSignals | undefined): React.ReactNode {
+  if (!r) return undefined;
+  switch (key) {
+    case "performance":
+      return r.perf == null || Math.abs(r.perf) < 0.5 ? undefined
+        : <span className={`rounded-full px-1.5 text-[11px] font-bold tabular-nums ${r.perf > 0 ? "bg-[#E3F7EC] text-good" : "bg-[#FDECE8] text-[#B4432F]"}`} title="Results, last 30 days vs the 30 before">{r.perf > 0 ? "+" : "−"}{Math.round(Math.abs(r.perf))}%</span>;
+    case "campaigns": return r.campaigns ? <Count n={r.campaigns} /> : undefined;
+    case "audiences": return r.audiences ? <Count n={r.audiences} /> : undefined;
+    case "customers": return r.newCustomers ? <Dot color="#3B9EEB">+{r.newCustomers} new</Dot> : undefined;
+    case "spend":
+      return r.pacing ? (
+        <span className="block h-[5px] w-16 overflow-hidden rounded-full bg-[#EEF1EC]" title={`${Math.round(r.pacing.share * 100)}% of this month's budget spent`}>
+          <i className="block h-full rounded-full" style={{ width: `${Math.min(100, r.pacing.share * 100)}%`, background: r.pacing.ahead ? "#F3B547" : "#12B76A" }} />
+        </span>
+      ) : undefined;
+    default: return undefined;
+  }
 }
 
 /** The Today card: how much of today's list is done, and a way in. */
@@ -79,7 +154,7 @@ function TodayCard({ open, done, ar }: { open: number; done: number; ar: boolean
       </span>
       <span className="min-w-0">
         <b className="block text-sm">{ar ? "اليوم" : "Today"}</b>
-        <small className="block truncate text-[11.5px] text-forest-ink">{ar ? (open ? `${open} للمراجعة` : "لا شيء الآن") : open ? `${open} ${open === 1 ? "thing" : "things"} to review` : "All clear for now"}</small>
+        <small className="block truncate text-[11.5px] text-forest-ink">{ar ? (open ? `${open} للمراجعة` : "لا شيء الآن") : open ? `${open} ${open === 1 ? "thing" : "things"} left · ~${Math.max(5, open * 4)} min` : "All clear for now"}</small>
       </span>
       <span className="ms-auto grid h-7 w-7 shrink-0 place-items-center rounded-full bg-lime font-bold text-forest rtl:rotate-180">→</span>
     </Link>
@@ -91,7 +166,7 @@ const Group = ({ children }: { children: React.ReactNode }) => (
 );
 
 export async function Shell({ children }: { children: React.ReactNode }) {
-  const v = await getViewer();
+  const v = await viewer();
   const t = await getDict();
   const lang = await getLang();
   const ar = lang === "ar";
@@ -130,11 +205,17 @@ export async function Shell({ children }: { children: React.ReactNode }) {
                 </small>
               )}
             </span>
+            {v?.isGildana && (
+              <Link href="/admin/clients" title="Switch client" className="ms-auto text-[#8A958F] hover:text-forest">
+                <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><path d="M2 5l3-3 3 3M2 9l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </Link>
+            )}
           </div>
 
           {ai && (
             <Link href="/ask" className="flex items-center gap-2.5 rounded-xl border-[1.5px] border-[#CDEBD9] bg-gradient-to-b from-[#F6FCF8] to-white px-3 py-2 text-[13px] text-muted transition hover:border-brand">
-              <Icon name="ask" size={16} className="text-accent" /><span className="truncate">{ar ? "اسأل أي سؤال…" : "Ask anything…"}</span>
+              <Icon name="ask" size={16} className="text-accent" /><span className="truncate">{ar ? "ابحث أو اسأل أي سؤال…" : "Search or ask anything…"}</span>
+              <kbd className="ms-auto rounded-md border border-b-2 border-[#E1E6DF] bg-white px-1.5 font-sans text-[10.5px] text-muted">⌘K</kbd>
             </Link>
           )}
 
@@ -148,7 +229,7 @@ export async function Shell({ children }: { children: React.ReactNode }) {
               return (
                 <div key={g.label(t)} className="flex flex-col gap-0.5">
                   <Group>{g.label(t)}</Group>
-                  {items.map((i) => <NavLink key={i.key} href={i.path} icon={<Icon name={i.icon} />}>{i.label(t)}</NavLink>)}
+                  {items.map((i) => <NavLink key={i.key} href={i.path} icon={<Icon name={i.icon} />} right={rowRight(i.key, sig?.rows)}>{i.label(t)}</NavLink>)}
                 </div>
               );
             })}
@@ -189,11 +270,11 @@ export async function Shell({ children }: { children: React.ReactNode }) {
 
       <div className="mt-auto flex flex-col gap-2 pt-2">
         {sig && sig.count > 0 && (
-          <Link href="/connections" className="flex items-center gap-2.5 rounded-xl bg-bg px-3 py-1.5 hover:bg-mint">
+          <Link href="/connections" className="flex items-center gap-3 rounded-[14px] bg-bg px-3 py-2 hover:bg-mint">
             <span className={`h-[9px] w-[9px] shrink-0 rounded-full ${sig.broken ? "bg-[#F3B547] shadow-[0_0_0_4px_rgba(243,181,71,.18)]" : "bg-brand shadow-[0_0_0_4px_rgba(18,183,106,.16),0_0_0_8px_rgba(18,183,106,.07)]"}`} />
-            <span className="min-w-0 truncate text-[12px]">
-              <b>{sig.broken ? `${sig.broken} of ${sig.count} need attention` : `All ${sig.count} accounts synced`}</b>
-              <span className="text-muted"> · {ago(sig.last)}</span>
+            <span className="min-w-0 text-[12px] leading-snug">
+              <b className="block truncate text-[13px]">{sig.broken ? `${sig.broken} of ${sig.count} need attention` : `All ${sig.count} accounts synced`}</b>
+              <span className="block truncate text-muted">{ago(sig.last)} · updates automatically</span>
             </span>
           </Link>
         )}
@@ -231,14 +312,40 @@ export async function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function PageHeader({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
+/**
+ * Title, a one-line subtitle, actions on the right and — for report pages — the
+ * filter chips underneath. A <Filters> child is lifted out of the actions into
+ * its own row, and its freshness shows as "● Updated 12 min ago" with Ask AI and
+ * Share report next to it.
+ */
+export async function PageHeader({ title, sub, children }: { title: string; sub?: string; children?: React.ReactNode }) {
+  const kids = Children.toArray(children);
+  const filters = kids.find((k): k is React.ReactElement<React.ComponentProps<typeof Filters>> => isValidElement(k) && k.type === Filters);
+  const rest = kids.filter((k) => k !== filters);
+  const v = filters ? await viewer() : null;
+  const fresh = filters?.props.freshness;
+  const ar = filters ? (await getLang()) === "ar" : false;
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{title}</h1>
-        {sub && <p className="mt-0.5 text-sm text-muted">{sub}</p>}
+    <div className="mb-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-[26px] font-semibold leading-tight tracking-tight">{title}</h1>
+          {sub && <p className="mt-[3px] text-[13px] text-muted">{sub}</p>}
+        </div>
+        {(rest.length > 0 || filters) && (
+          <div className="no-print flex flex-wrap items-center gap-2">
+            {fresh && <span className="me-1.5"><LiveBadge updatedAt={fresh.updatedAt} syncing={fresh.syncing} /></span>}
+            {rest}
+            {v && v.clientId && canFeature(v, "general.ai_chat") && (
+              <Link href="/ask" className="inline-flex items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3.5 py-2 text-[13px] font-semibold hover:bg-mint"><Icon name="ask" size={15} className="text-accent" />{ar ? "اسأل الذكاء الاصطناعي" : "Ask AI"}</Link>
+            )}
+            {v && v.clientId && canUse(v, "reports") && (
+              <Link href="/reports" className="inline-flex items-center rounded-[10px] bg-forest px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90">{ar ? "مشاركة التقرير" : "Share report"}</Link>
+            )}
+          </div>
+        )}
       </div>
-      <div className="flex flex-wrap items-center gap-2">{children}</div>
+      {filters && <div className="mt-4">{cloneElement(filters, { noBadge: true })}</div>}
     </div>
   );
 }

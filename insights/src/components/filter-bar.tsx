@@ -12,6 +12,8 @@ const PRESETS: [string, string][] = [
   ["this_month", "This month"], ["last_month", "Last month"], ["this_year", "This year"], ["last_year", "Last year"], ["custom", "Custom range…"],
 ];
 
+const Chev = () => <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true" className="shrink-0"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+
 export type EntityPick = { level: "CAMPAIGN" | "ADSET" | "AD"; items: { id: string; name: string }[] };
 const ENTITY_PARAM = { CAMPAIGN: "camp", ADSET: "set", AD: "ad" } as const;
 const ENTITY_LABEL = { CAMPAIGN: "Campaigns", ADSET: "Ad sets", AD: "Ads" } as const;
@@ -56,70 +58,85 @@ export function FilterBar({ labels, companies, accounts = [], showPlatform = tru
   const companyName = company === "none" ? "Unassigned" : companies.find((c) => c.id === company)?.name;
   const visible = useMemo(() => accounts.filter((a) => (!platform || SLUG[a.platform] === platform) && (!company || a.company === companyName)), [accounts, platform, company, companyName]);
 
-  const apply = () => {
+  type Over = Partial<{ preset: string; from: string; to: string; company: string; platform: string; picked: string[] | null; ent: EntityPick; tag: string; stage: string }>;
+  // Every chip applies at once, like the design: no separate Apply button.
+  const apply = (o: Over = {}) => {
+    const st = { preset, from, to, company, platform, picked, ent, tag, stage, ...o };
     const q = new URLSearchParams(sp.toString());
     for (const k of ["company", "platform", "acc", "days", "period", "from", "to"]) q.delete(k);
     if (entity !== undefined) {
       for (const k of [...Object.values(ENTITY_PARAM), "tag", "stage"]) q.delete(k);
-      if (ent.items.length) q.set(ENTITY_PARAM[ent.level], ent.items.map((x) => x.id).join(","));
-      else { if (tag) q.set("tag", tag); if (stage) q.set("stage", stage); }
+      if (st.ent.items.length) q.set(ENTITY_PARAM[st.ent.level], st.ent.items.map((x) => x.id).join(","));
+      else { if (st.tag) q.set("tag", st.tag); if (st.stage) q.set("stage", st.stage); }
     }
-    if (company) q.set("company", company);
-    if (platform) q.set("platform", platform);
-    const accs = (picked ?? []).filter((id) => visible.some((a) => a.id === id));
-    if (picked && accs.length && accs.length < visible.length) q.set("acc", accs.join(","));
-    if (preset === "custom") { if (from && to) { q.set("from", from <= to ? from : to); q.set("to", from <= to ? to : from); } }
-    else if (/^\d+$/.test(preset)) q.set("days", preset);
-    else q.set("period", preset);
+    if (st.company) q.set("company", st.company);
+    if (st.platform) q.set("platform", st.platform);
+    const cname = st.company === "none" ? "Unassigned" : companies.find((c) => c.id === st.company)?.name;
+    const vis = accounts.filter((a) => (!st.platform || SLUG[a.platform] === st.platform) && (!st.company || a.company === cname));
+    const accs = (st.picked ?? []).filter((id) => vis.some((a) => a.id === id));
+    if (st.picked && accs.length && accs.length < vis.length) q.set("acc", accs.join(","));
+    if (st.preset === "custom") { if (st.from && st.to) { q.set("from", st.from <= st.to ? st.from : st.to); q.set("to", st.from <= st.to ? st.to : st.from); } }
+    else if (/^\d+$/.test(st.preset)) q.set("days", st.preset);
+    else q.set("period", st.preset);
     router.push(`${pathname}?${q.toString()}`);
   };
 
   return (
-    <div className="no-print flex flex-wrap items-end gap-2">
+    <div className="no-print flex flex-wrap items-center gap-2">
+      <select value={preset} onChange={(e) => { setPreset(e.target.value); if (e.target.value !== "custom") apply({ preset: e.target.value }); }} className="chip chip-on" aria-label="Date range">
+        {PRESETS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+      {preset === "custom" && (
+        <span className="chip !py-[3px]">
+          <input type="date" className="bg-transparent text-[12.5px] outline-none" value={from} max={to} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
+          <span className="text-muted">→</span>
+          <input type="date" className="bg-transparent text-[12.5px] outline-none" value={to} min={from} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+          <button type="button" className="rounded-full bg-forest px-2.5 py-0.5 text-[11.5px] font-semibold text-white" onClick={() => apply()}>{labels.apply}</button>
+        </span>
+      )}
+      {showPlatform && (
+        <select value={platform} onChange={(e) => { setPlatform(e.target.value); apply({ platform: e.target.value }); }} className={`chip ${platform ? "!border-forest font-semibold" : ""}`} aria-label="Platform">
+          <option value="">{labels.allPlatforms}</option>
+          {Object.entries(SLUG).map(([p, slug]) => <option key={p} value={slug}>{PLATFORM_LABEL[p]}</option>)}
+        </select>
+      )}
       {(companies.length > 1 || accounts.some((a) => a.company === "Unassigned")) && (
-        <select value={company} onChange={(e) => setCompany(e.target.value)} className="input w-auto" aria-label="Company">
+        <select value={company} onChange={(e) => { setCompany(e.target.value); apply({ company: e.target.value }); }} className={`chip ${company ? "!border-forest font-semibold" : ""}`} aria-label="Company">
           <option value="">{labels.allCompanies}</option>
           {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           {accounts.some((a) => a.company === "Unassigned") && <option value="none">Unassigned accounts</option>}
         </select>
       )}
-      {showPlatform && (
-        <select value={platform} onChange={(e) => setPlatform(e.target.value)} className="input w-auto" aria-label="Platform">
-          <option value="">{labels.allPlatforms}</option>
-          {Object.entries(SLUG).map(([p, slug]) => <option key={p} value={slug}>{PLATFORM_LABEL[p]}</option>)}
-        </select>
-      )}
-      {accounts.length > 1 && <AccountPicker accounts={visible} picked={picked} setPicked={setPicked} />}
-      {entity !== undefined && <EntityPicker value={ent} onChange={setEnt} query={{ company, platform, acc: (picked ?? []).join(",") }} />}
+      {accounts.length > 1 && <AccountPicker accounts={visible} picked={picked} setPicked={setPicked} onDone={(p) => apply({ picked: p })} />}
+      {entity !== undefined && <EntityPicker value={ent} onChange={setEnt} onDone={(e) => apply({ ent: e })} query={{ company, platform, acc: (picked ?? []).join(",") }} />}
       {entity !== undefined && !ent.items.length && (
-        <select value={stage} onChange={(e) => setStage(e.target.value)} className="input w-auto" aria-label="Funnel stage">
-          <option value="">All funnel stages</option>
+        <select value={stage} onChange={(e) => { setStage(e.target.value); apply({ stage: e.target.value }); }} className={`chip ${stage ? "!border-forest font-semibold" : ""}`} aria-label="Funnel stage">
+          <option value="">Funnel stage</option>
           {STAGE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
       )}
       {entity !== undefined && !ent.items.length && tags.length > 0 && (
-        <select value={tag} onChange={(e) => setTag(e.target.value)} className="input w-auto" aria-label="Tag">
-          <option value="">All tags</option>
+        <select value={tag} onChange={(e) => { setTag(e.target.value); apply({ tag: e.target.value }); }} className={`chip ${tag ? "!border-forest font-semibold" : ""}`} aria-label="Tag">
+          <option value="">Tags</option>
           {tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
       )}
-      <select value={preset} onChange={(e) => setPreset(e.target.value)} className="input w-auto" aria-label="Date range">
-        {PRESETS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
-      {preset === "custom" && (
-        <span className="flex items-center gap-1">
-          <input type="date" className="input w-auto" value={from} max={to} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
-          <span className="text-muted">→</span>
-          <input type="date" className="input w-auto" value={to} min={from} onChange={(e) => setTo(e.target.value)} aria-label="To" />
-        </span>
-      )}
-      <button type="button" className="btn" onClick={apply}>{labels.apply}</button>
     </div>
   );
 }
 
-function AccountPicker({ accounts, picked, setPicked }: { accounts: PickAccount[]; picked: string[] | null; setPicked: (x: string[] | null) => void }) {
-  const [open, setOpen] = useState(false);
+function AccountPicker({ accounts, picked, setPicked, onDone }: { accounts: PickAccount[]; picked: string[] | null; setPicked: (x: string[] | null) => void; onDone: (p: string[] | null) => void }) {
+  const [open, setOpenRaw] = useState(false);
+  const latest = useRef(picked); latest.current = picked;
+  const changed = useRef(false);
+  const done = useRef(onDone); done.current = onDone;
+  const isOpen = useRef(false);
+  // Read through refs: the outside-click listener is registered once.
+  const setOpen = (o: boolean) => {
+    if (o === isOpen.current) return;
+    isOpen.current = o; setOpenRaw(o);
+    if (!o && changed.current) { changed.current = false; done.current(latest.current); }
+  };
   const [q, setQ] = useState("");
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -132,21 +149,22 @@ function AccountPicker({ accounts, picked, setPicked }: { accounts: PickAccount[
   const label = all || !chosen.length ? "All ad accounts" : chosen.length === 1 ? accounts.find((a) => a.id === chosen[0])?.name ?? "1 account" : `${chosen.length} ad accounts`;
   const shown = accounts.filter((a) => !q || `${a.name} ${a.externalId} ${a.company}`.toLowerCase().includes(q.toLowerCase()));
   const groups = [...new Set(shown.map((a) => a.platform))];
+  const pick = (x: string[] | null) => { changed.current = true; latest.current = x; setPicked(x); };
   const toggle = (id: string) => {
     const base = all ? accounts.map((a) => a.id) : chosen;
-    setPicked(base.includes(id) ? base.filter((x) => x !== id) : [...base, id]);
+    pick(base.includes(id) ? base.filter((x) => x !== id) : [...base, id]);
   };
   return (
     <div className="relative" ref={box}>
-      <button type="button" className="input flex w-auto min-w-48 items-center justify-between gap-2" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="truncate">{label}</span><span className="text-muted">▾</span>
+      <button type="button" className={`chip ${all || !chosen.length ? "" : "!border-forest font-semibold"}`} onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="truncate">{all || !chosen.length ? `${accounts.length} ad accounts` : label}</span><Chev />
       </button>
       {open && (
         <div className="absolute end-0 z-30 mt-1 w-80 rounded-lg border border-line bg-panel p-2 shadow-lg">
           <input className="input mb-2 !py-1" placeholder="Search accounts…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
           <div className="mb-2 flex gap-2 text-xs">
-            <button type="button" className="text-accent hover:underline" onClick={() => setPicked(null)}>Select all</button>
-            <button type="button" className="text-muted hover:underline" onClick={() => setPicked([])}>Clear</button>
+            <button type="button" className="text-accent hover:underline" onClick={() => pick(null)}>Select all</button>
+            <button type="button" className="text-muted hover:underline" onClick={() => pick([])}>Clear</button>
             <span className="ms-auto text-muted">{all ? accounts.length : chosen.length} of {accounts.length}</span>
           </div>
           <div className="max-h-72 overflow-auto">
@@ -170,8 +188,18 @@ function AccountPicker({ accounts, picked, setPicked }: { accounts: PickAccount[
 }
 
 /** Searchable picker for campaigns, ad sets or ads (one kind at a time); results come from /api/entities. */
-function EntityPicker({ value, onChange, query }: { value: EntityPick; onChange: (v: EntityPick) => void; query: { company: string; platform: string; acc: string } }) {
-  const [open, setOpen] = useState(false);
+function EntityPicker({ value, onChange, onDone, query }: { value: EntityPick; onChange: (v: EntityPick) => void; onDone: (v: EntityPick) => void; query: { company: string; platform: string; acc: string } }) {
+  const [open, setOpenRaw] = useState(false);
+  const latest = useRef(value); latest.current = value;
+  const start = useRef(value);
+  const done = useRef(onDone); done.current = onDone;
+  const isOpen = useRef(false);
+  const setOpen = (o: boolean) => {
+    if (o === isOpen.current) return;
+    isOpen.current = o; setOpenRaw(o);
+    if (o) start.current = latest.current;
+    else if (JSON.stringify(start.current) !== JSON.stringify(latest.current)) done.current(latest.current);
+  };
   const [q, setQ] = useState("");
   const [found, setFound] = useState<{ id: string; name: string; sub: string }[]>([]);
   const [loading, setLoading] = useState(false);
@@ -202,8 +230,8 @@ function EntityPicker({ value, onChange, query }: { value: EntityPick; onChange:
   const label = !n ? "All campaigns, ad sets & ads" : n === 1 ? value.items[0].name : `${n} ${ENTITY_LABEL[value.level].toLowerCase()}`;
   return (
     <div className="relative" ref={box}>
-      <button type="button" className={`input flex w-auto min-w-52 max-w-72 items-center justify-between gap-2 ${n ? "!border-accent" : ""}`} onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="truncate">{label}</span><span className="text-muted">▾</span>
+      <button type="button" className={`chip ${n ? "!border-forest font-semibold" : ""}`} onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="truncate">{n ? label : "Campaigns"}</span><Chev />
       </button>
       {open && (
         <div className="absolute end-0 z-30 mt-1 w-96 max-w-[90vw] rounded-lg border border-line bg-panel p-2 shadow-lg">
@@ -231,7 +259,7 @@ function EntityPicker({ value, onChange, query }: { value: EntityPick; onChange:
             ))}
             {!found.length && <p className="p-2 text-sm text-muted">{loading ? "Searching…" : "Nothing matches."}</p>}
           </div>
-          <p className="mt-2 text-[11px] text-muted">Tick one or more, then press Apply. Showing up to 40 — type to search.</p>
+          <p className="mt-2 text-[11px] text-muted">Tick one or more; the page updates when you close this list. Showing up to 40 — type to search.</p>
         </div>
       )}
     </div>

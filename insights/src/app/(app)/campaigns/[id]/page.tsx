@@ -111,7 +111,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
       </div>
 
       <div className="space-y-4">
-        <KpiGrid cur={cur} prev={before} currency={scope.currency} t={t} keys={["spend", "impressions", "reach", "clicks", "ctr", "cpc", "cpm", "frequency", "conversions", "leads", "cpl", "roas"]} />
+        <KpiGrid cur={cur} prev={before} series={series} currency={scope.currency} t={t} keys={["spend", "impressions", "reach", "clicks", "ctr", "cpc", "cpm", "frequency", "conversions", "leads", "cpl", "roas"]} />
 
         <div className="card">
           <Chart height={240} option={lineOption(series.map((d) => d.date), [

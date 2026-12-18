@@ -59,3 +59,35 @@ export function heatOption(xs: string[], ys: string[], cells: [number, number, n
     series: [{ name, type: "heatmap", data: cells.map(([x, y, v]) => [x, y, Math.round(v * 100) / 100]), label: { show: true, fontSize: 10 } }],
   };
 }
+
+/** Spend stacked by platform (bars) with conversions as a dark line on a second axis — the Overview trend. Legend is drawn in HTML. */
+export function stackedTrendOption(labels: string[], stacks: { name: string; color: string; data: number[] }[], line: { name: string; data: number[] }) {
+  return {
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+    grid: { left: 4, right: 4, top: 12, bottom: 4, containLabel: true },
+    xAxis: { type: "category", data: labels, ...AXIS, axisTick: { show: false }, splitLine: { show: false } },
+    yAxis: [
+      { type: "value", ...AXIS, axisLabel: { show: false }, axisLine: { show: false } },
+      { type: "value", ...AXIS, axisLabel: { show: false }, axisLine: { show: false }, splitLine: { show: false } },
+    ],
+    series: [
+      ...stacks.map((s, i) => ({
+        name: s.name, type: "bar", stack: "spend", barCategoryGap: "22%", data: s.data.map((v) => Math.round(v * 100) / 100),
+        itemStyle: { color: s.color, borderRadius: i === stacks.length - 1 ? [3, 3, 0, 0] : 0 },
+      })),
+      { name: line.name, type: "line", yAxisIndex: 1, smooth: 0.5, showSymbol: false, data: line.data, lineStyle: { color: "#10201A", width: 2.5 }, itemStyle: { color: "#10201A" }, z: 5 },
+    ],
+  };
+}
+
+/** A donut with its total written in the middle; the legend is an HTML table under it. */
+export function donutTotalOption(items: { name: string; value: number; color: string }[], total: string, label: string) {
+  return {
+    tooltip: { trigger: "item" },
+    title: { text: total, subtext: label, left: "center", top: "38%", textStyle: { fontSize: 22, fontWeight: 600, color: "#10201A" }, subtextStyle: { fontSize: 11, color: "#66736C" }, itemGap: 4 },
+    series: [{
+      type: "pie", radius: ["64%", "92%"], center: ["50%", "50%"], startAngle: 90, label: { show: false }, itemStyle: { borderColor: "#fff", borderWidth: 0 },
+      data: items.map((i) => ({ name: i.name, value: Math.round(i.value * 100) / 100, itemStyle: { color: i.color } })),
+    }],
+  };
+}
