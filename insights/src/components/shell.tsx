@@ -303,11 +303,16 @@ export async function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen md:flex">
-      <MobileNav>{nav}</MobileNav>
+      <MobileNav client={client?.name} who={client ? who : undefined} ar={ar} tabs={client ? [
+        can("overview") && { href: "/overview", label: ar ? "الرئيسية" : "Home", icon: "overview" as const },
+        can("campaigns") && { href: "/campaigns", label: t.campaigns, icon: "campaigns" as const },
+        can("actions") && { href: "/actions", label: ar ? "اليوم" : "Today", icon: "todo" as const, badge: sig?.open },
+        ai && { href: "/ask", label: ar ? "اسأل" : "Ask", icon: "ask" as const },
+      ].filter((x) => !!x) as { href: string; label: string; icon: "overview" | "campaigns" | "todo" | "ask"; badge?: number }[] : []}>{nav}</MobileNav>
       <aside className="no-print sticky top-3.5 m-3.5 me-0 hidden h-[calc(100vh-28px)] w-[264px] shrink-0 flex-col gap-2 overflow-y-auto rounded-[22px] border border-line bg-side bg-[radial-gradient(120%_150px_at_0%_0%,#EAF7EE_0%,rgba(255,255,255,0)_70%)] p-3.5 shadow-[0_1px_2px_rgba(16,32,26,.04),0_12px_32px_-18px_rgba(16,32,26,.18)] md:flex">
         {nav}
       </aside>
-      <main className="min-w-0 flex-1 p-4 md:px-7 md:py-6">{children}</main>
+      <main className={`min-w-0 flex-1 p-4 md:px-7 md:py-6 ${client ? "pb-24 md:pb-6" : ""}`}>{children}</main>
     </div>
   );
 }
@@ -353,10 +358,10 @@ export async function PageHeader({ title, sub, children, crumbs, badges, before,
         </div>
         {(rest.length > 0 || filters) && (
           <div className="no-print flex flex-wrap items-center gap-2">
-            {fresh && <span className="me-1.5"><LiveBadge updatedAt={fresh.updatedAt} syncing={fresh.syncing} /></span>}
+            {fresh && <span className="me-1.5 max-md:hidden"><LiveBadge updatedAt={fresh.updatedAt} syncing={fresh.syncing} /></span>}
             {rest}
             {v && v.clientId && canFeature(v, "general.ai_chat") && (
-              <Link href="/ask" className="inline-flex items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3.5 py-2 text-[13px] font-semibold hover:bg-mint"><Icon name="ask" size={15} className="text-accent" />{ar ? "اسأل الذكاء الاصطناعي" : "Ask AI"}</Link>
+              <Link href="/ask" className="inline-flex items-center gap-1.5 max-md:hidden rounded-[10px] border border-line bg-panel px-3.5 py-2 text-[13px] font-semibold hover:bg-mint"><Icon name="ask" size={15} className="text-accent" />{ar ? "اسأل الذكاء الاصطناعي" : "Ask AI"}</Link>
             )}
             {share && v && v.clientId && canUse(v, "reports") && (
               <Link href={share} className="inline-flex items-center rounded-[10px] bg-forest px-3.5 py-2 text-[13px] font-semibold text-white hover:opacity-90">{ar ? "مشاركة التقرير" : "Share report"}</Link>
