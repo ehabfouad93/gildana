@@ -36,12 +36,25 @@ export default async function ChooseAccounts({ searchParams }: { searchParams: P
 
   return (
     <>
-      <PageHeader title="Choose ad accounts" sub={`${label} · ${conn.label || conn.externalUser || "login"} — tick the accounts to bring into the dashboard`}>
+      <PageHeader title="Choose ad accounts" sub={`${label} · ${conn.label || conn.externalUser || "login"} · tick the accounts to include`} share={false} crumbs={[{ label: "Ad accounts", href: "/connections" }, { label: "Choose" }]}>
         <Link className="btn-ghost" href="/connections">← Ad accounts</Link>
       </PageHeader>
       {isNew && <div className="card mb-4 border-green-200 bg-green-50 text-sm">Connected. The accounts you picked in {label}&apos;s window are ticked; accounts reachable through your businesses are listed below — tick any you also want. Only ticked accounts are added and synced.</div>}
       {error && <div className="card mb-4 border-red-200 bg-red-50 text-sm text-bad">{label} refused to list the accounts: {error}</div>}
-      <AccountChooser connectionId={conn.id} rows={rows} initial={initial} next={next} platformLabel={label} />
+      <div className="grid items-start gap-4 lg:grid-cols-[1.75fr_1fr]">
+        <div className="min-w-0 space-y-3">
+          <AccountChooser connectionId={conn.id} rows={rows} initial={initial} next={next} platformLabel={label} />
+        </div>
+        <section className="card">
+          <h2 className="mb-3 font-semibold">What happens next</h2>
+          <ol className="grid gap-2 text-[14px]">
+            {["The last 30 days sync first, in about 5 minutes.", "Older history follows in the background.", "Put each account in a company, now or later."].map((x, i) => (
+              <li key={i} className="flex items-start gap-2.5"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#E3F7EC] text-xs font-bold text-[#0E8A50]">{i + 1}</span><span className="pt-0.5">{x}</span></li>
+            ))}
+          </ol>
+          <div className="note mt-4">“Leave out sandboxes and old tests. They only add noise.”<small>your Gildana analyst</small></div>
+        </section>
+      </div>
     </>
   );
 }

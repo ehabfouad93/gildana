@@ -34,15 +34,15 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
-      <div>
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Welcome{v.name ? `, ${v.name.split(" ")[0]}` : ""}</div>
-        <h1 className="text-2xl font-semibold">Let&apos;s get {client.name} live</h1>
-        <p className="text-sm text-muted">Three quick steps. You never need API keys — just log in to the ad platforms you use.</p>
+      <div className="pb-2 pt-2 text-center">
+        <div className="kick">Welcome to Signalytics{v.name ? `, ${v.name.split(" ")[0]}` : ""}</div>
+        <h1 className="serif mt-1 text-[40px] leading-[1.05] text-forest">Three quick steps, then your <em className="text-accent">first insight</em>.</h1>
+        <p className="mt-2 text-[15px] text-muted">Let&apos;s get {client.name} live. You never need API keys: just log in to the ad platforms you use.</p>
       </div>
       {typeof sp.error === "string" && <div className="card border-red-200 bg-red-50 text-sm text-bad">Connection failed: {sp.error}</div>}
 
       <Step n={1} title={client.isAgency ? "Add the brands you manage" : "Your company"} done={companies.length > 0} active={step === 1}>
-        {companies.length > 0 && <ul className="mb-3 flex flex-wrap gap-2">{companies.map((c) => <li key={c.id} className="pill bg-bg">{c.name}</li>)}</ul>}
+        {companies.length > 0 && <><p className="-mt-2 mb-2 text-[13px] text-muted">Done: {companies.map((c) => c.name).join(", ")}</p><ul className="mb-3 flex flex-wrap gap-2">{companies.map((c) => <li key={c.id} className="pill bg-forest !px-3 !py-1 text-white">{c.name}</li>)}</ul></>}
         {edit && (client.isAgency || !companies.length) && (
           <form action={createCompanyAction} className="flex flex-wrap gap-2">
             <input className="input flex-1" name="name" placeholder={client.isAgency ? "Brand name" : "Company name"} required />
@@ -54,23 +54,24 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
 
       <Step n={2} title="Connect your ad accounts" done={accounts.length > 0} active={step === 2}>
         <p className="mb-3 text-sm text-muted">Click a platform, log in, and tick the ad accounts to include. You can connect several logins per platform.</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {PLATFORMS.map((p) => {
             const live = !!liveConnector(p);
             const n = accounts.filter((a) => a.platform === p).length;
-            if (!live && !demoEnabled()) return <span key={p} className="pill bg-bg !px-3 !py-2 text-muted">{PLATFORM_META[p].label} — coming soon</span>;
+            const m = PLATFORM_META[p];
+            const tile = <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[12px] font-bold text-white" style={{ background: m.color }}>{({ META: "M", GOOGLE: "G", TIKTOK: "T", LINKEDIN: "in", SNAPCHAT: "S", DV360: "DV", STACKADAPT: "SA" } as Record<string, string>)[p]}</span>;
+            if (!live && !demoEnabled()) return <span key={p} className="flex items-center gap-2.5 rounded-xl border border-line px-3 py-2 text-sm text-muted opacity-70">{tile}<span><b className="block text-ink">{m.label}</b>Coming soon</span></span>;
             return (
-              <a key={p} href={`/api/oauth/${PLATFORM_META[p].slug}/start?next=/welcome${live ? "" : "&demo=1"}`}
-                className="inline-flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-sm font-medium hover:border-accent">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: PLATFORM_META[p].color }} />
-                {n ? `${PLATFORM_META[p].label} · ${n} connected` : `Connect ${PLATFORM_META[p].label}${live ? "" : " (demo)"}`}
+              <a key={p} href={`/api/oauth/${m.slug}/start?next=/welcome${live ? "" : "&demo=1"}`} className="flex items-center gap-2.5 rounded-xl border border-line bg-panel px-3 py-2 text-sm hover:border-accent">
+                {tile}
+                <span className="min-w-0"><b className="block truncate">{m.label}</b><span className={n ? "text-[#0E8A50]" : "text-muted"}>{n ? `✓ ${n} account${n === 1 ? "" : "s"}` : `Log in${live ? "" : " (demo)"}`}</span></span>
               </a>
             );
           })}
         </div>
         {share.length > 0 && companies.length > 0 && (
           <details className="mt-4 rounded-lg border border-line p-3">
-            <summary className="cursor-pointer text-sm font-medium">Prefer not to log in? Share access with Gildana instead</summary>
+            <summary className="cursor-pointer text-sm font-semibold text-accent">Prefer not to log in? Share access with Gildana instead →</summary>
             <div className="mt-3"><ShareAccess platforms={share} companies={companies.map((c) => ({ id: c.id, name: c.name }))} /></div>
           </details>
         )}
@@ -102,7 +103,8 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
         <p className="mt-2 text-xs text-muted">Every connected account is already syncing; accounts without a company show as “Unassigned” in reports. You can change this any time under Ad accounts.</p>
       </Step>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+        <div className="note">“First numbers land in about 5 minutes. Grab a coffee.”<small>your Gildana analyst</small></div>
         <Link href="/connections" className="text-sm text-muted hover:text-ink">Manage ad accounts →</Link>
         <form action={finishOnboardingAction}><button className="btn" disabled={!accounts.length && !claims.length}>{accounts.length || claims.length ? "Go to my dashboard" : "Connect an account to continue"}</button></form>
       </div>
@@ -112,12 +114,12 @@ export default async function Welcome({ searchParams }: { searchParams: Promise<
 
 function Step({ n, title, done, active, children }: { n: number; title: string; done: boolean; active: boolean; children: React.ReactNode }) {
   return (
-    <section className={`card ${active ? "ring-2 ring-accent/40" : ""}`}>
-      <div className="mb-3 flex items-center gap-3">
-        <span className={`flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold ${done ? "bg-good text-white" : active ? "bg-accent text-white" : "bg-bg text-muted"}`}>{done ? "✓" : n}</span>
-        <h2 className="font-semibold">{title}</h2>
+    <section className={`card flex gap-4 ${active ? "ring-2 ring-accent/30" : ""}`}>
+      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[15px] font-bold ${done ? "bg-[#12B76A] text-white" : active ? "bg-forest text-[#C6F36B]" : "bg-bg text-muted"}`}>{done ? "✓" : n}</span>
+      <div className="min-w-0 flex-1">
+        <h2 className="mb-3 mt-2 font-semibold leading-none">{title}</h2>
+        {children}
       </div>
-      {children}
     </section>
   );
 }

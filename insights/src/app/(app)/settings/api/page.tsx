@@ -15,31 +15,47 @@ export default async function ApiKeys() {
   const v = await requireWorkspace();
   if (!canManageTeam(v)) redirect("/overview");
   const keys = await db.apiKey.findMany({ where: { clientId: v.clientId }, orderBy: { createdAt: "desc" } });
+  const sample = `POST /api/v1/customers/identify
+Authorization: Bearer sk_live_…
+Content-Type: application/json
+
+{
+  "identifiers": [
+    { "type": "crm_id", "value": "NH-20931" },
+    { "type": "phone", "value": "+2010…418" }
+  ],
+  "source": "crm",
+  "profile": { "name": "Omar K.", "city": "Cairo" }
+}`;
   return (
     <>
-      <PageHeader title="API keys" sub="For your CRM, WhatsApp provider, website back-end or data team to send and read customer data">
-        <a className="btn-ghost" href="/api/v1/docs" target="_blank" rel="noreferrer">API documentation</a>
+      <PageHeader title="API keys" sub="Let your CRM, WhatsApp provider or website back-end send and read customer data" share={false} crumbs={[{ label: "Settings", href: "/settings" }, { label: "API keys" }]}>
         <Link className="btn-ghost" href="/settings">← Settings</Link>
+        <a className="btn-ghost" href="/api/v1/docs" target="_blank" rel="noreferrer">API documentation</a>
       </PageHeader>
-      <div className="card mb-4 overflow-x-auto">
+      <section className="card mb-4 overflow-x-auto">
+        <h2 className="mb-2 font-semibold">Keys</h2>
         <table className="tbl">
           <thead><tr><th>Name</th><th>Key</th><th>Permissions</th><th>Last used</th><th>Created</th><th /></tr></thead>
           <tbody>
             {keys.map((k) => (
-              <tr key={k.id} className={k.revokedAt ? "opacity-50" : ""}>
-                <td className="font-medium">{k.name}</td>
-                <td className="font-mono text-xs">{k.prefix}…</td>
-                <td className="text-xs">{k.scopes.join(", ")}</td>
-                <td className="text-xs text-muted">{k.lastUsedAt?.toISOString().slice(0, 16).replace("T", " ") ?? "never"}</td>
-                <td className="text-xs text-muted">{k.createdAt.toISOString().slice(0, 10)}</td>
-                <td>{k.revokedAt ? <span className="text-xs text-muted">revoked</span> : <form action={revokeApiKeyAction}><input type="hidden" name="id" value={k.id} /><ConfirmButton className="text-xs text-bad hover:underline" message={`Revoke ${k.name}? Anything using it stops working at once.`}>Revoke</ConfirmButton></form>}</td>
+              <tr key={k.id} className={k.revokedAt ? "opacity-60" : ""}>
+                <td><span className="flex items-center gap-2 font-semibold"><i className="h-2 w-2 rounded-full" style={{ background: k.revokedAt ? "#B8C4BD" : "#12B76A" }} />{k.name}</span></td>
+                <td className="font-mono text-[13px]">{k.prefix}…</td>
+                <td className="text-[13px]">{k.scopes.map((x) => SCOPES.find((y) => y.key === x)?.label ?? x).join(" · ")}</td>
+                <td className="text-[13px] text-muted">{k.lastUsedAt?.toISOString().slice(0, 16).replace("T", " ") ?? "never"}</td>
+                <td className="text-[13px] text-muted">{k.createdAt.toISOString().slice(0, 10)}</td>
+                <td className="text-end">{k.revokedAt ? <span className="pill bg-[#EEF1EE] text-[#55625B]">revoked</span> : <form action={revokeApiKeyAction}><input type="hidden" name="id" value={k.id} /><ConfirmButton className="text-[13px] text-bad hover:underline" message={`Revoke ${k.name}? Anything using it stops working at once.`}>Revoke</ConfirmButton></form>}</td>
               </tr>
             ))}
-            {!keys.length && <tr><td colSpan={6} className="text-muted">No keys yet.</td></tr>}
+            {!keys.length && <tr><td colSpan={6} className="py-6 text-center text-muted">No keys yet.</td></tr>}
           </tbody>
         </table>
+      </section>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <section className="card"><h2 className="mb-3 font-semibold">Create a key</h2><ApiKeyForm scopes={SCOPES.map((x) => ({ key: x.key, label: x.label }))} /><p className="mt-3 text-xs text-muted">You see the key once. Keep it on your server, never in a website or app.</p></section>
+        <section className="card"><h2 className="mb-3 font-semibold">Send a customer</h2><pre className="overflow-x-auto rounded-xl bg-forest p-4 text-[12.5px] leading-relaxed text-[#E8F5EC]">{sample}</pre></section>
       </div>
-      <div className="card"><h2 className="mb-3 font-semibold">Create a key</h2><ApiKeyForm scopes={SCOPES.map((s) => ({ key: s.key, label: s.label }))} /></div>
     </>
   );
 }

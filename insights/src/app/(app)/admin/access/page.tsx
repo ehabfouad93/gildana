@@ -1,4 +1,5 @@
 import { decideClaimAction, refreshSharedAction } from "@/app/actions/saas";
+import { AdminBadge, AdminNav } from "@/components/admin-nav";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
 import { PLATFORMS, PLATFORM_META } from "@/lib/platforms";
@@ -16,11 +17,12 @@ export default async function Access() {
   const done = claims.filter((c) => c.status !== "pending");
   return (
     <>
-      <PageHeader title="Access requests" sub="Ad accounts clients shared with Gildana instead of logging in">
+      <PageHeader title="Access requests" badges={<AdminBadge />} sub="Ad accounts clients shared with Gildana instead of logging in" share={false}>
         {PLATFORMS.map((p) => (
           <form key={p} action={refreshSharedAction}><input type="hidden" name="platform" value={p} /><button className="btn-ghost !py-1 text-xs">Re-check {PLATFORM_META[p].label}</button></form>
         ))}
       </PageHeader>
+      <AdminNav active="/admin/access" admin />
       <div className="card mb-4">
         <h2 className="mb-2 font-semibold">Waiting ({pending.length})</h2>
         <table className="tbl">

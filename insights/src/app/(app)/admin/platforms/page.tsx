@@ -1,5 +1,6 @@
 import { refreshSharedAction, removeAgencyConnectionAction, savePlatformSettingsAction } from "@/app/actions/saas";
 import { CopyButton } from "@/components/copy";
+import { AdminBadge, AdminNav } from "@/components/admin-nav";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
 import { redirectUri } from "@/lib/oauth";
@@ -28,7 +29,8 @@ export default async function Platforms({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader title="Platforms" sub="Set each platform up once — then every client connects with one click, without ever seeing an API key." />
+      <PageHeader title="Platforms" badges={<AdminBadge />} sub="Set each platform up once. Then every client connects with one click, without ever seeing an API key." share={false} />
+      <AdminNav active="/admin/platforms" admin />
       {typeof sp.error === "string" && <div className="card mb-4 border-red-200 bg-red-50 text-sm text-bad">{sp.error}</div>}
       {typeof sp.connected === "string" && <div className="card mb-4 border-green-200 bg-green-50 text-sm text-good">Gildana&apos;s login connected.</div>}
 

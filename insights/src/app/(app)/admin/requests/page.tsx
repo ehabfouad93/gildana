@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { deleteJoinRequestAction, saveJoinRequestAction } from "@/app/actions/join";
+import { AdminBadge, AdminNav } from "@/components/admin-nav";
+import { StatCard } from "@/components/bits";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
 import { adSpendLabel, isJoinStatus, JOIN_SOURCE_LABEL, JOIN_STATUSES, type JoinStatus } from "@/lib/join-request";
@@ -32,14 +34,30 @@ export default async function JoinRequests({ searchParams }: { searchParams: Pro
   ]);
   const count = new Map(counts.map((c) => [c.status, c._count]));
   const total = counts.reduce((n, c) => n + c._count, 0);
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+  const prevStart = new Date(monthStart); prevStart.setMonth(prevStart.getMonth() - 1);
+  const [thisMonth, lastMonth, sources] = await Promise.all([
+    db.joinRequest.count({ where: { createdAt: { gte: monthStart } } }),
+    db.joinRequest.count({ where: { createdAt: { gte: prevStart, lt: monthStart } } }),
+    db.joinRequest.groupBy({ by: ["source"], _count: true }),
+  ]);
+  const top = [...sources].sort((a, b) => b._count - a._count)[0];
+  const converted = count.get("converted") ?? 0;
 
   return (
     <>
-      <PageHeader title="Join requests" sub="From the landing page, the /request link and the Gildana website. Share /request in ads, bios and signatures.">
-        <a href="/request" target="_blank" className="btn-ghost !py-1 text-xs">Open /request ↗</a>
-        <a href="/" target="_blank" className="btn-ghost !py-1 text-xs">Open landing page ↗</a>
+      <PageHeader title="Join requests" badges={<AdminBadge />} sub="People who asked to join from the landing page, the /request link and the main Gildana site" share={false}>
+        <a href="/request" target="_blank" className="btn-ghost">Open /request ↗</a>
+        <a href="/" target="_blank" className="btn-ghost">Open landing page ↗</a>
       </PageHeader>
 
+      <AdminNav active="/admin/requests" admin />
+      <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatCard label="This month" value={thisMonth} sub={`${thisMonth - lastMonth >= 0 ? "+" : "−"}${Math.abs(thisMonth - lastMonth)} vs last month`} />
+        <StatCard label="New" value={count.get("new") ?? 0} tone={(count.get("new") ?? 0) ? "warn" : "flat"} pill={(count.get("new") ?? 0) ? "answer" : undefined} sub="answer within a day" />
+        <StatCard label="Became clients" value={converted} sub={total ? `${Math.round((converted / total) * 100)}% of all requests` : "—"} />
+        <StatCard label="Top source" value={<span className="text-[18px]">{top ? (JOIN_SOURCE_LABEL[top.source] ?? top.source) || "Direct" : "—"}</span>} sub={top ? `${top._count} of ${total}` : "no requests yet"} />
+      </div>
       <div className="mb-4 flex flex-wrap gap-2 text-sm">
         <Link href="/admin/requests" className={`pill !px-3 !py-1 ${!filter ? "bg-forest text-white" : "bg-panel border border-line"}`}>All ({total})</Link>
         {(Object.keys(JOIN_STATUSES) as JoinStatus[]).map((s) => (
