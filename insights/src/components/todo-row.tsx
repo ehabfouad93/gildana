@@ -4,7 +4,7 @@ import { startTransition, useActionState, useRef } from "react";
 import { decideAction, decideManyAction } from "@/app/actions/todo";
 
 /** Apply / Dismiss buttons for one suggestion; Undo for an applied one. */
-export function TodoButtons({ id, status, canApply, what }: { id: string; status: string; canApply: boolean; what: string }) {
+export function TodoButtons({ id, status, canApply, what, applyLabel = "Apply" }: { id: string; status: string; canApply: boolean; what: string; /** The Apply button's words ("Pause ad set"). */ applyLabel?: string }) {
   const [res, action, pending] = useActionState(decideAction, null);
   // The choice is sent explicitly — never inferred from which button submitted a form.
   const send = (op: "apply" | "dismiss" | "undo", ask?: string) => {
@@ -18,7 +18,7 @@ export function TodoButtons({ id, status, canApply, what }: { id: string; status
   if (!canApply) return null;
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      {status === "proposed" && <button type="button" className="btn !py-1" disabled={pending} onClick={() => send("apply", `${what}\n\nThis changes the live ad account. Continue?`)}>{pending ? "…" : "Apply"}</button>}
+      {status === "proposed" && <button type="button" className="btn !py-1" disabled={pending} onClick={() => send("apply", `${what}\n\nThis changes the live ad account. Continue?`)}>{pending ? "…" : applyLabel}</button>}
       {status === "proposed" && <button type="button" className="btn-ghost !py-1" disabled={pending} onClick={() => send("dismiss")}>Dismiss</button>}
       {status === "applied" && <button type="button" className="btn-ghost !py-1" disabled={pending} onClick={() => send("undo", `Undo: ${what}?`)}>Undo</button>}
       {res && !res.ok && <span className="basis-full text-end text-xs text-bad">{res.message}</span>}

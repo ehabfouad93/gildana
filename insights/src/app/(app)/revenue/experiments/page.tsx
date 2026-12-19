@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createExperimentAction, stopExperimentAction } from "@/app/actions/revenue";
 import { ConfirmButton } from "@/components/confirm-button";
+import { RevenueNav } from "@/components/revenue-nav";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
 import { canEdit, canFeature, requireModule } from "@/lib/tenancy";
@@ -28,8 +29,8 @@ export default async function Experiments() {
   return (
     <>
       <PageHeader title="Incrementality experiments" sub="Attributed results say who got credit; a holdout says what the ads added">
-        <Link className="btn-ghost" href="/revenue">← Revenue</Link>
       </PageHeader>
+      <RevenueNav active="/revenue/experiments" />
       <div className="mb-4 space-y-3">
         {results.map((r) => {
           const e = r.experiment;
