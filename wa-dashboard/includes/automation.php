@@ -749,6 +749,12 @@ function auto_sheet_row(array $run, array $contact, array $ctx, array $fields, ?
         'grade'       => (string) ($run['grade'] ?? ''),
         'tags'        => (string) ($contact['tags'] ?? ''),
     ];
+    // The landing page's UTMs, kept on the contact by a tracked WhatsApp link (includes/wa_clicks.php).
+    if (array_intersect(array_map('strtolower', $fields), ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid', 'landing_page'])) {
+        $cidU = (int) ($contact['contact_id'] ?? $run['contact_id'] ?? $contact['id'] ?? 0);
+        $at = $cidU ? (json_decode((string) db_val("SELECT attributes FROM contacts WHERE id=?", [$cidU]), true) ?: []) : [];
+        foreach (['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid', 'landing_page'] as $uk) if (isset($at[$uk]) && is_scalar($at[$uk])) $available[$uk] = (string) $at[$uk];
+    }
     // Anything captured (a question's "save answer as", the AI) is exportable too, under its own key.
     foreach ((array) ($ctx['fields'] ?? []) as $k => $v) {
         if (is_scalar($v)) $available[strtolower((string) $k)] = (string) $v;
@@ -1202,6 +1208,15 @@ function automation_handle_inbound(array $client, array $contact, array $message
     // Count only messages that actually LEFT. A failed send still writes a row, and counting
     // those would report a gateway error as a successful reply — the one thing this must never
     // do, since it is exactly the case being investigated.
+    // A click on a landing page's WhatsApp button (includes/wa_clicks.php): the message carries its
+    // ref. Give the person the click's UTMs, and match triggers on the message without the ref.
+    if (($t = (string) ($message['text'] ?? '')) !== '' && stripos($t, 'ref') !== false) {
+        require_once __DIR__ . '/wa_clicks.php';
+        if ($utm = waclick_match($client, $contact, $t)) {
+            $message['utm'] = $utm;
+            $message['text'] = trim(preg_replace('/\s*\(?\bref[\s:#]*[A-HJ-NP-Z2-9]{7}\b\)?\s*$/i', '', $t));
+        }
+    }
     $sentSql = "SELECT COUNT(*) FROM messages WHERE contact_id=? AND direction='out' AND COALESCE(status,'') <> 'failed'";
     $before = (int) db_val($sentSql, [(int) $contact['id']]);
     $reason = auto_inbound_decide($client, $contact, $message);
@@ -1240,6 +1255,8 @@ function auto_inbound_decide(array $client, array $contact, array $message, stri
     $referral    = is_array($message['referral'] ?? null) ? $message['referral'] : [];
     $adSource    = trim((string) ($referral['source_id'] ?? ''));
     $seedFields  = $referral ? ads_seed_fields($referral) : [];
+    // The landing page's UTMs, when the message came through a tracked WhatsApp link: {{utm_source}} …
+    if (!empty($message['utm'])) $seedFields = array_merge($seedFields, (array) $message['utm']);
 
     /* It answers a campaign that continues into an automation: that campaign's trigger comes
        first — ahead of a conversation left waiting from before the campaign, and of a takeover

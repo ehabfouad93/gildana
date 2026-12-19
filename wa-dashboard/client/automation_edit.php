@@ -2374,8 +2374,8 @@ window.addEventListener('message', ev=>{
   renderKeepPanel(false);
 });
 /* The columns a sheet step can write, in this order; the ad ones are where the person came from. */
-const SX_COLS=['date','phone','name','last_reply','all_answers','score','grade','tags','campaign','adset','ad_name','ad_id'];
-const SX_HINT={campaign:'campaign name',adset:'ad set name',ad_name:'ad name',ad_id:'ad id',all_answers:'every answer, in order'};
+const SX_COLS=['date','phone','name','last_reply','all_answers','score','grade','tags','campaign','adset','ad_name','ad_id','utm_source','utm_medium','utm_campaign','utm_content','utm_term','landing_page'];
+const SX_HINT={campaign:'campaign name',adset:'ad set name',ad_name:'ad name',ad_id:'ad id',all_answers:'every answer, in order',utm_source:'from a tracked WhatsApp link',landing_page:'the page they clicked on'};
 /* "Who to write → only people who tapped…": every button and list option in this automation. */
 function sxButtonChoices(c){
   const titles=[]; Object.values(nodes||{}).forEach(n=>{ n.config=n.config||{};

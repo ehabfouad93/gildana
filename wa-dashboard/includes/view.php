@@ -161,6 +161,7 @@ function settings_sections(?array $client = null): array
     $s['ai'] = 'AI engine';
     if ($admin && $client && function_exists('client_modules') && in_array('sms', client_modules($client), true) && db_has_column('clients', 'sms_choice')) $s['sms'] = 'SMS gateway';
     $s['google'] = 'Google Sheets';
+    if ($admin) $s['tracking'] = 'WhatsApp link tracking';
     return $s;
 }
 

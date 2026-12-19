@@ -903,6 +903,31 @@ document.querySelectorAll('#smtp-presets [data-host]').forEach(b => b.addEventLi
 </script>
 <?php endif; ?>
 
+<?php require_once __DIR__ . '/../includes/wa_clicks.php'; if (waclick_ready() && $SEC === 'tracking'):
+  $trBase = rtrim((string) config('base_url', '') ?: app_base_url(), '/');
+  $trTag = '<script src="' . $trBase . '/wa_track.php?k=' . waclick_key((int) $CLIENT['id']) . '" async></script>';
+  $trStats = waclick_stats((int) $CLIENT['id']); ?>
+<div class="card" data-sec="tracking" id="tracking">
+  <h2>WhatsApp link tracking (UTM)</h2>
+  <p class="text-muted" style="font-size:12.5px;margin:-6px 0 12px">Know which ad, campaign and page each WhatsApp message came from. Put this one line on your landing pages (before <code>&lt;/body&gt;</code>, or in Google Tag Manager as a Custom HTML tag):</p>
+  <div class="int-copy"><code id="tr-tag" style="white-space:pre-wrap;overflow-wrap:anywhere"><?= e($trTag) ?></code><button type="button" class="btn btn-primary btn-sm" data-copy="tr-tag" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('tr-tag').textContent);this.textContent='Copied'">Copy</button></div>
+  <ol style="font-size:13px;line-height:1.7;margin:12px 0;padding-inline-start:20px">
+    <li>Your ads link to the landing page with UTMs, e.g. <code class="ltr">…/porto-golf?utm_source=facebook&amp;utm_campaign=Dec-Offer&amp;utm_term=Cairo-25-45&amp;utm_content=Video-A</code> (Meta: use URL parameters <code>{{campaign.name}}</code>, <code>{{adset.name}}</code>, <code>{{ad.name}}</code>).</li>
+    <li>The page's WhatsApp buttons stay as they are (<code>wa.me/…</code> links, or an automation's link with its <b>#code</b>). The script remembers the visit's UTMs and, when someone taps a WhatsApp button, adds a short ref to their message — <code>(ref K7M2Q9X)</code>.</li>
+    <li>When the message arrives, the person gets the click's <b>Campaign</b> (utm_campaign), <b>Ad set</b> (utm_term), <b>Ad name</b> (utm_content) and source, and every UTM in their saved details. Automations see them as <code>{{utm_source}}</code>, <code>{{utm_campaign}}</code> …; the sheet step and the exports can write them.</li>
+  </ol>
+  <p class="text-muted" style="font-size:12px">Works alone on any WhatsApp button, and together with an automation's link trigger (the #code starts the automation, the ref brings the UTMs). Only your own WhatsApp numbers can be opened through it.</p>
+  <h3 style="margin:16px 0 6px">Last 30 days</h3>
+  <?php if ($trStats): ?>
+  <div class="table-wrap"><table class="data"><thead><tr><th>Source</th><th>Campaign</th><th class="num">Clicks</th><th class="num">Messages</th><th class="num">Sent a message</th></tr></thead><tbody>
+    <?php foreach ($trStats as $t): ?><tr><td><?= e((string) $t['src']) ?></td><td><?= e((string) $t['camp']) ?></td><td class="num"><?= number_format((int) $t['clicks']) ?></td><td class="num"><?= number_format((int) $t['msgs']) ?></td><td class="num"><?= (int) $t['clicks'] ? round(100 * (int) $t['msgs'] / (int) $t['clicks']) : 0 ?>%</td></tr><?php endforeach; ?>
+  </tbody></table></div>
+  <?php else: ?><div class="text-muted" style="font-size:13px">No clicks yet — add the line to a page and tap its WhatsApp button to try it.</div><?php endif; ?>
+</div>
+<?php elseif (!waclick_ready() && $SEC === 'tracking'): ?>
+<div class="card" data-sec="tracking"><div class="alert error">Run migration 085 first (the deploy command does it).</div></div>
+<?php endif; ?>
+
 <div class="card" data-sec="google" id="google">
   <h2>Google Sheets</h2>
   <p class="text-muted" style="font-size:12.5px;margin:-6px 0 14px">
