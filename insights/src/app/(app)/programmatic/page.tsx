@@ -4,7 +4,12 @@ import { Filters } from "@/components/filters";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
 import { money0 } from "@/lib/approvals";
-import { pageContext, type SP } from "@/lib/page";
+import { pageContext, qs, type SP } from "@/lib/page";
+import { daily, totals } from "@/lib/queries";
+import { Chart } from "@/components/chart";
+import { stackedTrendOption } from "@/components/charts";
+import { StatCard, dayLabel, short } from "@/components/bits";
+import { delta } from "@/lib/metrics";
 import { DSPS, PLATFORM_META } from "@/lib/platforms";
 import { canEdit, canFeature } from "@/lib/tenancy";
 
@@ -32,7 +37,7 @@ export default async function Programmatic({ searchParams }: { searchParams: Pro
   ]);
   const st = new Map(stats.map((s) => [`${s.level}|${s.entityId}`, s._sum]));
   const spentAll = new Map(life.map((s) => [s.entityId, Number(s._sum.spend ?? 0)]));
-  const cur = new Map(accounts.map((a) => [a.id, a.name]));
+  const accName = new Map(accounts.map((a) => [a.id, a.name]));
   const accCurrency = new Map((await db.adAccount.findMany({ where: { id: { in: ids } }, select: { id: true, currency: true } })).map((a) => [a.id, a.currency]));
   const edit = canEdit(c.viewer);
 
@@ -44,58 +49,127 @@ export default async function Programmatic({ searchParams }: { searchParams: Pro
     return { spent, total, ratio: expected ? spent / expected : null };
   };
 
+  const dscope = { ...c.scope, accountIds: ids };
+  const [cur, before, series, perPlat] = ids.length ? await Promise.all([
+    totals(dscope, c.range), totals(dscope, c.prev), daily(dscope, c.range),
+    Promise.all(DSPS.map(async (p) => ({ p, rows: await daily(dscope, c.range, { platform: p }) }))),
+  ]) : [null, null, [], []];
+  const rc = c.scope.currency;
+  const stat = (label: string, v: number | null | undefined, p: number | null | undefined, fmt: (n: number) => string, spark: (number | null)[], color: string, unit?: string, invert = false, flat = false) => {
+    const d = delta(v ?? null, p ?? null), good = d == null ? null : invert ? d < 0 : d > 0;
+    return <StatCard label={label} value={v == null ? "—" : fmt(v)} unit={unit} spark={spark} color={color} pill={d == null ? undefined : `${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(Math.abs(d) < 10 ? 1 : 0)}%`} tone={flat || good == null ? "flat" : good ? "good" : "bad"} />;
+  };
+  // Line items by kind, read from the name the DSP gives them ("Display – …", "Video – …").
+  const KINDS = ["CTV", "Display", "Video", "Native", "Audio"];
+  const kindOf = (name: string) => KINDS.find((k) => name.toLowerCase().startsWith(k.toLowerCase())) ?? "Other";
+  const byKind = new Map<string, { imp: number; clicks: number; spend: number; views: number }>();
+  for (const y of sets) {
+    const t = st.get(`ADSET|${y.id}`); if (!t) continue;
+    const k = byKind.get(kindOf(y.name)) ?? { imp: 0, clicks: 0, spend: 0, views: 0 };
+    k.imp += Number(t.impressions ?? 0); k.clicks += Number(t.clicks ?? 0); k.spend += Number(t.spend ?? 0); k.views += Number(t.videoViews ?? 0);
+    byKind.set(kindOf(y.name), k);
+  }
+  const kinds = [...byKind.entries()].sort((x, y) => y[1].imp - x[1].imp);
+  const KCOL: Record<string, string> = { CTV: "#2ED3B7", Display: "#F3B547", Video: "#0E9384", Native: "#3B9EEB", Audio: "#8ACB1F", Other: "#A9B4AE" };
+  const bestCtr = kinds.filter(([, k]) => k.imp > 10000).sort((x, y) => y[1].clicks / y[1].imp - x[1].clicks / x[1].imp)[0];
+  const open = c.one("open");
+  const labels = series.map((x) => dayLabel(x.date));
+
   return (
     <>
-      <PageHeader title="Programmatic" sub="Display & Video 360 and StackAdapt — display, video, native and CTV through DSP partners (no own bidding)">
+      <PageHeader title="Programmatic" sub="Display & Video 360 and StackAdapt: display, video, native and CTV through DSP partners">
+        {edit && canFeature(c.viewer, "programmatic.create") && accounts.some((a) => a.platform === "DV360") && <Link className="btn" href="/programmatic/new">+ New programmatic campaign</Link>}
         <Filters t={c.t} entity={c.entityPick} tags={c.tags} freshness={c.freshness} accounts={accounts} companies={c.companies} companyId={c.companyId} platform={c.platform} range={c.range} days={c.one("days")} />
       </PageHeader>
       {conns.filter((x) => x.lastError).map((x) => <div key={x.id} className="card mb-3 border-amber-200 text-sm">⚠ {PLATFORM_META[x.platform].label}: {x.lastError}</div>)}
-      <div className="mb-4 flex flex-wrap gap-2">
-        {DSPS.map((p) => <Link key={p} className="btn-ghost" href={`/connections#${PLATFORM_META[p].slug}`}>Connect {PLATFORM_META[p].label}</Link>)}
-        {edit && canFeature(c.viewer, "programmatic.create") && accounts.some((a) => a.platform === "DV360") && <Link className="btn" href="/programmatic/new">New programmatic campaign</Link>}
-      </div>
-      {!accounts.length && <div className="card text-sm text-muted">No programmatic advertisers connected yet. Connect Display & Video 360 (Google login) or StackAdapt (API token) on the Ad accounts page — demo logins work too.</div>}
+      {!accounts.length && (
+        <div className="card text-sm text-muted">
+          No programmatic advertisers connected yet. Connect Display & Video 360 (Google login) or StackAdapt (API token) — demo logins work too.
+          <div className="mt-3 flex flex-wrap gap-2">{DSPS.map((p) => <Link key={p} className="btn-ghost" href={`/connections#${PLATFORM_META[p].slug}`}>Connect {PLATFORM_META[p].label}</Link>)}</div>
+        </div>
+      )}
 
-      {accounts.map((a) => {
-        const list = camps.filter((x) => x.accountId === a.id);
-        const currency = accCurrency.get(a.id) ?? c.client.reportingCurrency;
-        const m = (v: unknown) => money0(Number(v ?? 0), currency);
-        return (
-          <div key={a.id} className="card mb-4 overflow-x-auto">
-            <h2 className="mb-2 font-semibold">{PLATFORM_META[a.platform].label} · {cur.get(a.id)} <span className="text-xs font-normal text-muted">{a.company}</span></h2>
-            <table className="tbl">
-              <thead><tr><th>Campaign / {PLATFORM_META[a.platform].adSetLabel.toLowerCase()}</th><th>Status</th><th className="num">Spend</th><th className="num">Impr.</th><th className="num">CPM</th><th className="num">Clicks</th><th className="num">CTR</th><th className="num">Conv.</th><th className="num">Video completes</th><th>Pacing</th><th /></tr></thead>
+      {cur && (
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            {stat("Spend", cur.spend, before?.spend, short, series.map((x) => x.spend), "#F3B547", rc, false, true)}
+            {stat("Impressions", cur.impressions, before?.impressions, short, series.map((x) => x.impressions), "#F3B547")}
+            {stat("CPM", cur.cpm, before?.cpm, (n) => n.toFixed(2), series.map((x) => x.cpm), "#2ED3B7", rc, true)}
+            {stat("Clicks", cur.clicks, before?.clicks, short, series.map((x) => x.clicks), "#12B76A")}
+            {stat("CTR", cur.ctr, before?.ctr, (n) => `${n.toFixed(2)}%`, series.map((x) => x.ctr), "#3B9EEB")}
+            {stat("Video completes", cur.videoViews, before?.videoViews, short, series.map((x) => x.videoViews), "#0E9384")}
+          </div>
+          <div className="mb-4 grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+            <div className="card !px-5">
+              <h3 className="text-[15px] font-semibold">Impressions by partner, and clicks</h3>
+              <Chart height={280} className="mt-2" option={stackedTrendOption(labels, perPlat.filter((x) => x.rows.length).map((x) => ({ name: PLATFORM_META[x.p].label, color: PLATFORM_META[x.p].color, data: series.map((d) => x.rows.find((r) => r.date === d.date)?.impressions ?? 0) })), { name: "Clicks", data: series.map((d) => d.clicks) })} />
+            </div>
+            <div className="card !px-5">
+              <h3 className="text-[15px] font-semibold">By line-item type</h3>
+              <p className="mb-3 text-[13px] text-muted">{bestCtr ? `${bestCtr[0]} gets the most clicks per view.` : "Read from each line item's name."}</p>
+              <div className="grid gap-2.5">
+                {kinds.map(([name, k]) => (
+                  <div key={name} className="grid grid-cols-[5rem_1fr_auto] items-center gap-3 text-[13.5px]">
+                    <span>{name}</span>
+                    <span className="block h-2 overflow-hidden rounded-full bg-[#EEF1EC]"><i className="block h-full rounded-full" style={{ width: `${(k.imp / Math.max(1, kinds[0][1].imp)) * 100}%`, background: KCOL[name] }} /></span>
+                    <b className="whitespace-nowrap tabular-nums">{short(k.imp)}<span className="font-normal text-muted"> · {k.imp ? `${((k.clicks / k.imp) * 100).toFixed(2)}%` : "—"}</span></b>
+                  </div>
+                ))}
+                {!kinds.length && <p className="text-sm text-muted">No line-item delivery in this period.</p>}
+              </div>
+              {kinds.length > 0 && <p className="mt-3 text-xs text-muted">impressions · click rate</p>}
+            </div>
+          </div>
+        </>
+      )}
+
+      {accounts.length > 0 && (
+        <div className="card !px-5">
+          <h3 className="text-[15px] font-semibold">Campaigns</h3>
+          <p className="text-[13px] text-muted">Open a campaign to see its line items. Pause and resume go through To-do; budgets are changed in the DSP.</p>
+          <div className="mt-2 overflow-x-auto">
+            <table className="tbl min-w-[980px]">
+              <thead><tr><th>Campaign</th><th>Status</th><th className="num">Spend</th><th className="num">Impr.</th><th className="num">CPM</th><th className="num">CTR</th><th className="num">Video completes</th><th>Pacing</th><th /></tr></thead>
               <tbody>
-                {list.map((x) => {
+                {camps.map((x) => {
                   const s = st.get(`CAMPAIGN|${x.id}`), p = pacing(x);
                   const imp = Number(s?.impressions ?? 0), spend = Number(s?.spend ?? 0);
+                  const currency = accCurrency.get(x.accountId) ?? c.client.reportingCurrency;
+                  const m = (v: unknown) => money0(Number(v ?? 0), currency);
+                  const kids = sets.filter((y) => y.campaignId === x.id);
+                  const isOpen = open === x.id;
+                  const btn = (id: string, level: string, status: string) => edit && <form action={proposeDspAction}><input type="hidden" name="id" value={id} /><input type="hidden" name="level" value={level} /><input type="hidden" name="kind" value={status === "PAUSED" ? "start" : "pause"} /><button className="text-xs font-semibold text-accent hover:underline">{status === "PAUSED" ? "Suggest resume" : "Suggest pause"}</button></form>;
                   return [
-                    <tr key={x.id} className="font-medium">
-                      <td className="!whitespace-normal"><Link className="hover:underline" href={`/campaigns/${x.id}`}>{x.name}</Link> <span className="text-xs font-normal text-muted">{x.objective}</span></td>
-                      <td className="text-xs">{x.status}</td><td className="num">{m(spend)}</td><td className="num">{n0(imp)}</td><td className="num">{imp ? m((spend / imp) * 1000) : "—"}</td>
-                      <td className="num">{n0(Number(s?.clicks ?? 0))}</td><td className="num">{imp ? `${((Number(s?.clicks ?? 0) / imp) * 100).toFixed(2)}%` : "—"}</td><td className="num">{n0(Number(s?.conversions ?? 0))}</td><td className="num">{n0(Number(s?.videoViews ?? 0))}</td>
-                      <td className="text-xs">{p ? <span className={p.ratio != null && (p.ratio < 0.8 || p.ratio > 1.2) ? "text-bad" : "text-good"}>{m(p.spent)} of {m(p.total)}{p.ratio != null ? ` · ${Math.round(p.ratio * 100)}% of plan` : ""}</span> : <span className="text-muted">—</span>}</td>
-                      <td>{edit && <form action={proposeDspAction}><input type="hidden" name="id" value={x.id} /><input type="hidden" name="level" value="CAMPAIGN" /><input type="hidden" name="kind" value={x.status === "PAUSED" ? "start" : "pause"} /><button className="text-xs text-accent hover:underline">{x.status === "PAUSED" ? "Suggest resume" : "Suggest pause"}</button></form>}</td>
+                    <tr key={x.id}>
+                      <td className="!whitespace-normal">
+                        <Link className="flex items-center gap-1.5 font-semibold hover:underline" href={`/campaigns/${x.id}`}><i className="h-2 w-2 shrink-0 rounded-[3px]" style={{ background: PLATFORM_META[x.platform].color }} />{x.name}</Link>
+                        <small className="text-xs text-muted">{PLATFORM_META[x.platform].label} · {accName.get(x.accountId)}{kids.length ? <> · <Link scroll={false} className="text-accent hover:underline" href={qs(c.sp, { open: isOpen ? undefined : x.id })}>{isOpen ? "hide" : `${kids.length} ${PLATFORM_META[x.platform].adSetLabel.toLowerCase().replace(/s$/, "")}${kids.length === 1 ? "" : "s"}`}</Link></> : null}</small>
+                      </td>
+                      <td><span className={`pill ${x.status === "ACTIVE" ? "bg-[#E3F7EC] text-good" : "bg-[#EEF1EE] text-[#55625B]"}`}>{x.status === "ACTIVE" ? "Active" : "Paused"}</span></td>
+                      <td className="num">{m(spend)}</td><td className="num">{short(imp)}</td><td className="num">{imp ? m((spend / imp) * 1000) : "—"}</td>
+                      <td className="num">{imp ? `${((Number(s?.clicks ?? 0) / imp) * 100).toFixed(2)}%` : "—"}</td><td className="num">{n0(Number(s?.videoViews ?? 0))}</td>
+                      <td>{p ? <span className="flex items-center gap-2 text-xs" title={`${m(p.spent)} of ${m(p.total)}`}><span className="block h-1.5 w-20 overflow-hidden rounded-full bg-[#EEF1EC]"><i className="block h-full rounded-full" style={{ width: `${Math.min(100, (p.spent / p.total) * 100)}%`, background: p.ratio != null && (p.ratio < 0.8 || p.ratio > 1.2) ? "#F0705A" : "#12B76A" }} /></span>{p.ratio != null ? `${Math.round(p.ratio * 100)}% of plan` : ""}</span> : <span className="text-muted">—</span>}</td>
+                      <td>{btn(x.id, "CAMPAIGN", x.status)}</td>
                     </tr>,
-                    ...sets.filter((y) => y.campaignId === x.id).map((y) => {
+                    ...(isOpen ? kids.map((y) => {
                       const t = st.get(`ADSET|${y.id}`), ti = Number(t?.impressions ?? 0), ts = Number(t?.spend ?? 0);
                       return (
-                        <tr key={y.id} className="text-sm">
-                          <td className="!whitespace-normal ps-6 text-muted">↳ {y.name}</td><td className="text-xs">{y.status}</td><td className="num">{m(ts)}</td><td className="num">{n0(ti)}</td><td className="num">{ti ? m((ts / ti) * 1000) : "—"}</td>
-                          <td className="num">{n0(Number(t?.clicks ?? 0))}</td><td className="num">{ti ? `${((Number(t?.clicks ?? 0) / ti) * 100).toFixed(2)}%` : "—"}</td><td className="num">{n0(Number(t?.conversions ?? 0))}</td><td className="num">{n0(Number(t?.videoViews ?? 0))}</td><td />
-                          <td>{edit && <form action={proposeDspAction}><input type="hidden" name="id" value={y.id} /><input type="hidden" name="level" value="ADSET" /><input type="hidden" name="kind" value={y.status === "PAUSED" ? "start" : "pause"} /><button className="text-xs text-accent hover:underline">{y.status === "PAUSED" ? "Suggest resume" : "Suggest pause"}</button></form>}</td>
+                        <tr key={y.id} className="bg-bg/60 text-sm">
+                          <td className="!whitespace-normal ps-7 text-muted">↳ {y.name}</td><td className="text-xs">{y.status === "ACTIVE" ? "Active" : "Paused"}</td><td className="num">{m(ts)}</td><td className="num">{short(ti)}</td><td className="num">{ti ? m((ts / ti) * 1000) : "—"}</td>
+                          <td className="num">{ti ? `${((Number(t?.clicks ?? 0) / ti) * 100).toFixed(2)}%` : "—"}</td><td className="num">{n0(Number(t?.videoViews ?? 0))}</td><td />
+                          <td>{btn(y.id, "ADSET", y.status)}</td>
                         </tr>
                       );
-                    }),
+                    }) : []),
                   ];
                 })}
-                {!list.length && <tr><td colSpan={11} className="text-muted">No campaigns synced yet.</td></tr>}
+                {!camps.length && <tr><td colSpan={9} className="text-muted">No campaigns synced yet.</td></tr>}
               </tbody>
             </table>
           </div>
-        );
-      })}
-      <p className="text-xs text-muted">Programmatic spend, conversions and CRM outcomes also appear in Revenue (by platform and campaign) and in audiences synced to DV360. Pause / resume suggestions are applied from the To-do list; budgets are changed on the insertion order in the DSP.</p>
+        </div>
+      )}
+      <p className="mt-3 text-xs text-muted">Programmatic spend, conversions and CRM outcomes also appear in Revenue (by platform and campaign) and in audiences synced to DV360.</p>
     </>
   );
 }

@@ -44,14 +44,15 @@ export default async function Audiences({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title={t.audiences} sub={view === "results" ? "Exact results of every targeting choice, across every campaign" : "What to scale, stop and test next — read from all your Meta history"}>
+        {canFeature(c.viewer, "audiences.mixer") && <Link href="/audiences/mixer" className="btn-ghost">Audience mixer</Link>}
+        {canFeature(c.viewer, "audiences.launcher") && <Link href="/audiences/launcher" className="btn-ghost">Ready-made audiences</Link>}
+        {canEdit(c.viewer) && canFeature(c.viewer, "audiences.create_test") && <Link href="/audiences/split-test" className="btn">+ Split test</Link>}
         {view === "results" && <Filters t={t} entity={c.entityPick} tags={c.tags} freshness={c.freshness} accounts={c.accounts} companies={c.companies} companyId={c.companyId} platform={c.platform} range={range} days={c.one("days")} extra={{ g: c.one("g") }} />}
       </PageHeader>
       <div className="mb-4 flex gap-4 border-b border-line">
         {allowed.map((k) => [k, VIEWS[k]] as const).map(([k, label]) => (
           <Link key={k} href={qs(c.sp, { v: k === "results" ? undefined : k })} className={`-mb-px border-b-2 px-1 pb-2 text-sm ${k === view ? "border-accent font-semibold" : "border-transparent text-muted hover:text-ink"}`}>{label}</Link>
         ))}
-        {canFeature(c.viewer, "audiences.mixer") && <Link href="/audiences/mixer" className="-mb-px border-b-2 border-transparent px-1 pb-2 text-sm text-muted hover:text-ink">Mixer</Link>}
-        {canFeature(c.viewer, "audiences.launcher") && <Link href="/audiences/launcher" className="-mb-px border-b-2 border-transparent px-1 pb-2 text-sm text-muted hover:text-ink">Ready-made audiences</Link>}
       </div>
       {view === "results" ? <Results c={c} /> : <Suggestions c={c} />}
     </>
@@ -66,25 +67,99 @@ async function Results({ c }: { c: Ctx }) {
   const { rows, notMeasured } = await audienceInsights(scope, range, { types: GROUPS[g].types });
   return (
     <>
-      {canFeature(c.viewer, "general.sync_breakdowns") && <BreakdownSync accountIds={scope.accountIds} module="audiences" path="/audiences" />}
-      <div className="mb-4 flex flex-wrap gap-1">
-        {Object.entries(GROUPS).map(([k, v]) => (
-          <Link key={k} href={qs(c.sp, { g: k })} className={`pill !px-3 !py-1.5 ${k === g ? "bg-accent text-white" : "bg-panel text-muted hover:text-ink"}`}>{v.label}</Link>
-        ))}
-      </div>
-      <div className="card mb-4 text-sm text-muted">
-        Only <b>exact</b> results are shown: <b>Reported</b> by the platform per segment, <b>Tested</b> in a split test, or <b>Measured</b> from an ad set that targets that one option alone. Nothing is estimated.
-      </div>
-      <div className="card">
-        <DataTable currency={scope.currency} initialSort="spend" csvName={`audiences-${g}`}
-          cols={[
-            { key: "option", label: "Option", wrap: true, sub: "note" }, { key: "source", label: "Source", fmt: "badge" }, { key: "type", label: "Type" }, { key: "adSets", label: "Ad sets", fmt: "num" },
-            { key: "spend", label: "Spend", fmt: "money" }, { key: "impressions", label: "Impr.", fmt: "compact" }, { key: "ctr", label: "CTR", fmt: "pct" },
-            { key: "cpc", label: "CPC", fmt: "money2" }, { key: "leads", label: "Leads", fmt: "num" }, { key: "cpl", label: "CPL", fmt: "money2" },
-            { key: "conversions", label: "Conv.", fmt: "num" }, { key: "cpa", label: "CPA", fmt: "money2" },
-          ]}
-          rows={rows.map((r) => ({ ...mrow(r.m), option: r.value, source: SOURCE_LABEL[r.source], note: r.note, type: r.type.replace(/_/g, " "), adSets: r.adSets }))} />
-      </div>
+      {(() => {
+        // From your history: the cheapest option to scale, the dearest to stop, and one not yet measured to test.
+        const useLeads = rows.some((r) => r.m.leads > 0);
+        const res = (r: (typeof rows)[number]) => (useLeads ? r.m.leads : r.m.conversions);
+        const cost = (r: (typeof rows)[number]) => (res(r) > 0 ? r.m.spend / res(r) : null);
+        const totS = rows.reduce((x, r) => x + r.m.spend, 0), totR = rows.reduce((x, r) => x + res(r), 0);
+        const avg = totR ? totS / totR : null;
+        const solid = rows.filter((r) => res(r) >= 20 && cost(r) != null).sort((x, y) => cost(x)! - cost(y)!);
+        const scale = avg && solid[0] && cost(solid[0])! <= avg * 0.85 ? solid[0] : null;
+        const stop = avg ? [...solid].reverse().find((r) => r !== scale && cost(r)! >= avg * 1.5 && r.m.spend >= totS / Math.max(1, rows.length)) : null;
+        const test = notMeasured[0];
+        const unit = useLeads ? "lead" : "conversion";
+        const money0 = (n: number) => money(n, scope.currency, 0);
+        const cards = [
+          scale && { icon: "↑", tone: "bg-[#E3F7EC] text-good", title: <>Scale · &ldquo;{scale.value}&rdquo;</>, body: `Cost per ${unit} ${money0(cost(scale)!)} across ${scale.adSets} ad set${scale.adSets === 1 ? "" : "s"}, ${Math.round((1 - cost(scale)! / avg!) * 100)}% below average.`, href: "/audiences?v=suggest", cta: "See what to do with it" },
+          stop && { icon: "■", tone: "bg-[#FDECE8] text-[#B4432F]", title: <>Stop · &ldquo;{stop.value}&rdquo;</>, body: `${money0(cost(stop)!)} a ${unit} over ${stop.adSets} ad set${stop.adSets === 1 ? "" : "s"}, ${(cost(stop)! / avg!).toFixed(1)}× your average.`, href: "/audiences?v=suggest", cta: "See the suggestion" },
+          test && { icon: "?", tone: "bg-[#E4F1FC] text-[#1F6FB0]", title: <>Test · &ldquo;{test.value}&rdquo;</>, body: `It only ran mixed with other options, so there is no exact number for it yet.`, href: "/audiences/split-test", cta: "Measure it in a split test" },
+        ].filter((x): x is Exclude<typeof x, null | undefined | false | ""> => !!x);
+        return (
+          <>
+            {cards.length > 0 && (
+              <>
+                <h2 className="mb-2.5 text-[16px] font-semibold">From your history</h2>
+                <div className="mb-5 grid gap-4 lg:grid-cols-3">
+                  {cards.map((x, i) => (
+                    <div key={i} className="card flex gap-3.5 !p-5">
+                      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-[10px] text-[15px] font-bold ${x.tone}`}>{x.icon}</span>
+                      <div className="min-w-0">
+                        <b className="block text-[15px]">{x.title}</b>
+                        <p className="mt-0.5 text-[13.5px] text-muted">{x.body}</p>
+                        <Link href={x.href} className="mt-2 inline-block text-[13.5px] font-semibold text-accent hover:underline">{x.cta} →</Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            <div className="card !px-5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-[15px] font-semibold">Every targeting choice, and what it brought</h3>
+                  <p className="text-[13px] text-muted">Only exact results: <b>Reported</b> by the platform per segment, <b>Tested</b> in a split test, or <b>Measured</b> from an ad set that targets that one option alone. Nothing is estimated.</p>
+                </div>
+                {canFeature(c.viewer, "general.sync_breakdowns") && <BreakdownSync accountIds={scope.accountIds} module="audiences" path="/audiences" />}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {Object.entries(GROUPS).map(([k, v]) => (
+                  <Link key={k} href={qs(c.sp, { g: k })} className={`chip !py-[5px] ${k === g ? "chip-on" : ""}`}>{v.label}</Link>
+                ))}
+              </div>
+              <div className="mt-2 overflow-x-auto">
+                <table className="tbl min-w-[820px]">
+                  <thead><tr><th>Option</th><th>Source</th><th className="num">Ad sets</th><th className="num">Spend</th><th className="num">{useLeads ? "Leads" : "Conv."}</th><th className="num">Cost per {unit}</th><th className="num">CTR</th></tr></thead>
+                  <tbody>
+                    {rows.slice(0, 40).map((r, i) => {
+                      const cc = cost(r), ratio = cc != null && avg ? cc / avg : null;
+                      const src = SOURCE_LABEL[r.source];
+                      const srcTone = src === "Tested" ? "bg-[#E3F7EC] text-good" : src === "Measured" ? "bg-[#E4F1FC] text-[#1F6FB0]" : "bg-[#EEF1EE] text-[#55625B]";
+                      return (
+                        <tr key={i}>
+                          <td className="!whitespace-normal"><b className="font-semibold">{r.value}</b><small className="block text-xs text-muted">{r.type.replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase())}{r.note ? ` · ${r.note}` : ""}</small></td>
+                          <td><span className={`pill ${srcTone}`}>{src}</span></td>
+                          <td className="num">{r.adSets}</td>
+                          <td className="num">{money0(r.m.spend)}</td>
+                          <td className="num font-semibold">{Math.round(res(r)).toLocaleString("en-US")}</td>
+                          <td className="num"><span className="inline-flex items-center gap-2">{cc == null ? "—" : money(cc, scope.currency)}<span className="block h-1.5 w-20 overflow-hidden rounded-full bg-[#EEF1EC]">{ratio != null && <i className="block h-full rounded-full" style={{ width: `${Math.min(100, ratio * 40)}%`, background: ratio <= 1 ? "#12B76A" : ratio < 1.5 ? "#F3B547" : "#F0705A" }} />}</span></span></td>
+                          <td className="num">{r.m.ctr == null ? "—" : `${r.m.ctr.toFixed(2)}%`}</td>
+                        </tr>
+                      );
+                    })}
+                    {!rows.length && <tr><td colSpan={7} className="py-8 text-center text-sm text-muted">No exact results for this kind of targeting in this view.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              {rows.length > 0 && (
+                <details className="mt-3">
+                  <summary className="cursor-pointer text-[13px] text-accent">{rows.length > 40 ? `All ${rows.length} rows, ` : ""}every column, search and CSV</summary>
+                  <div className="mt-2">
+                    <DataTable currency={scope.currency} initialSort="spend" csvName={`audiences-${g}`}
+                      cols={[
+                        { key: "option", label: "Option", wrap: true, sub: "note" }, { key: "source", label: "Source", fmt: "badge" }, { key: "type", label: "Type" }, { key: "adSets", label: "Ad sets", fmt: "num" },
+                        { key: "spend", label: "Spend", fmt: "money" }, { key: "impressions", label: "Impr.", fmt: "compact" }, { key: "ctr", label: "CTR", fmt: "pct" },
+                        { key: "cpc", label: "CPC", fmt: "money2" }, { key: "leads", label: "Leads", fmt: "num" }, { key: "cpl", label: "CPL", fmt: "money2" },
+                        { key: "conversions", label: "Conv.", fmt: "num" }, { key: "cpa", label: "CPA", fmt: "money2" },
+                      ]}
+                      rows={rows.map((r) => ({ ...mrow(r.m), option: r.value, source: SOURCE_LABEL[r.source], note: r.note, type: r.type.replace(/_/g, " "), adSets: r.adSets }))} />
+                  </div>
+                </details>
+              )}
+            </div>
+          </>
+        );
+      })()}
       <div className="mt-4"><NotMeasuredList items={notMeasured} canTest={canEdit(c.viewer) && canFeature(c.viewer, "audiences.create_test")} /></div>
     </>
   );
