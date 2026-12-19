@@ -2457,6 +2457,7 @@ let TRIGS = []; try { TRIGS = JSON.parse(document.getElementById('extra_triggers
 function trigSync(){ document.getElementById('extra_triggers').value = JSON.stringify(TRIGS); scheduleSave(); }
 function trigAdd(){ const k=document.getElementById('trig-add').value; if(!k) return; TRIGS.push({kind:k, config:{}, active:1}); trigRender(); trigSync(); }
 function trigDel(i){ TRIGS.splice(i,1); trigRender(); trigSync(); }
+function trigAdDrop(i, key, id){ const c = TRIGS[i].config = TRIGS[i].config || {}; c[key] = (c[key]||[]).filter(x => x !== id); trigRender(); trigSync(); }
 function trigSet(i, key, val){ TRIGS[i].config = TRIGS[i].config || {}; TRIGS[i].config[key] = val; trigSync(); }
 function trigRender(){
   const box = document.getElementById('trig-list'); if(!box) return;
@@ -2469,7 +2470,10 @@ function trigRender(){
         <select onchange="trigSet(${i},'match_type',this.value)">${[['contains','contains'],['exact','is exactly'],['starts','starts with']].map(([v,l])=>`<option value="${v}" ${(c.match_type||'contains')===v?'selected':''}>${l}</option>`).join('')}</select>`;
     if(k.cfg==='posts') f += `<select multiple size="3" title="Only these posts (none chosen = every post)" onchange="trigSet(${i},'posts',[...this.selectedOptions].map(o=>o.value))">${RECENT_POSTS.filter(p=>(t.kind==='ig_comment')===(p.pl==='ig')).map(p=>`<option value="${esc(p.id)}" ${(c.posts||[]).includes(p.id)?'selected':''}>${esc(p.txt||p.id)}</option>`).join('')}</select>
         <input placeholder="…or post ids" value="${esc(list((c.posts||[]).filter(id=>!RECENT_POSTS.some(p=>p.id===id))))}" onchange="trigSet(${i},'posts',[...new Set([...(TRIGS[${i}].config.posts||[]).filter(id=>RECENT_POSTS.some(p=>p.id===id)), ...this.value.split(',').map(s=>s.trim()).filter(Boolean)])])">`;
-    if(k.cfg==='ads') f += `<input placeholder="Ad ids (optional — any ad if empty)" value="${esc(list(c.ad_ids))}" onchange="trigSet(${i},'ad_ids',this.value.split(',').map(s=>s.trim()).filter(Boolean))">`;
+    if(k.cfg==='ads') { const L=c.labels||{}, camps=c.campaign_ids||[], ads=c.ad_ids||[];
+      f += `<button type="button" class="btn btn-primary btn-sm" onclick="adpOpen(${i})">Choose from Ads Manager</button>`
+        + `<span class="adp-chosen" style="margin:0">${camps.map(x=>`<span class="adp-chip"><b>Campaign</b>${esc(L[x]||x)}<button type="button" aria-label="Remove" onclick="trigAdDrop(${i},'campaign_ids','${esc(x)}')">&times;</button></span>`).join('')}${ads.map(x=>`<span class="adp-chip"><b>Ad</b>${esc(L[x]||x)}<button type="button" aria-label="Remove" onclick="trigAdDrop(${i},'ad_ids','${esc(x)}')">&times;</button></span>`).join('')}</span>`
+        + `<span class="hint">${camps.length||ads.length?'Only these ads (and new ads in the chosen campaigns).':'Any ad — or choose campaigns and ads.'}</span>`; }
     if(k.cfg==='forms') f += META_FORMS.length ? `<select multiple size="3" onchange="trigSet(${i},'forms',[...this.selectedOptions].map(o=>o.value))">${META_FORMS.map(fm=>`<option value="${esc(fm.id)}" ${(c.forms||[]).includes(fm.id)?'selected':''}>${esc(fm.name)}</option>`).join('')}</select><span class="hint">none chosen = every form</span>` : '<span class="hint">Connect lead forms in CRM → Facebook &amp; Instagram.</span>';
     if(k.cfg==='order') f += `<input type="number" min="0" step="any" style="width:130px" placeholder="Minimum total" value="${c.min_total?esc(String(c.min_total)):''}" onchange="trigSet(${i},'min_total',+this.value||0)">
         <input placeholder="Only orders with these products (optional)" value="${esc(list(c.contains))}" onchange="trigSet(${i},'contains',this.value.split(',').map(s=>s.trim()).filter(Boolean))">
@@ -2609,8 +2613,11 @@ function adpChips(){
   document.getElementById('ad-pick').value = JSON.stringify(adpPick);
 }
 function adpDrop(kind, id){ adpPick[kind] = adpPick[kind].filter(x => x !== id); adpChips(); if (typeof scheduleSave === 'function') scheduleSave(); }
-async function adpOpen(){
-  adpWork = JSON.parse(JSON.stringify(adpPick));
+let adpTarget = null;     // null: the WhatsApp ad trigger above · a number: that extra (Messenger / Instagram) trigger
+async function adpOpen(target){
+  adpTarget = (typeof target === 'number') ? target : null;
+  if (adpTarget === null) adpWork = JSON.parse(JSON.stringify(adpPick));
+  else { const c = (TRIGS[adpTarget] && TRIGS[adpTarget].config) || {}; adpWork = {campaigns:[...(c.campaign_ids||[])], ads:[...(c.ad_ids||[])], labels:{...(c.labels||{})}}; }
   document.getElementById('m-adp').classList.add('open');
   const sel = document.getElementById('adp-acc'), body = document.getElementById('adp-body');
   if (!sel.options.length) {
@@ -2676,6 +2683,11 @@ function adpWhole(cid, on){
 }
 function adpAd(aid, on){ adpWork.ads = adpWork.ads.filter(x => x !== aid); if (on) adpWork.ads.push(aid); adpRender(); }
 function adpApply(){
+  if (adpTarget !== null) {          // an extra trigger: keep the choice on it
+    const t = TRIGS[adpTarget]; if (t) { t.config = t.config || {}; t.config.campaign_ids = adpWork.campaigns; t.config.ad_ids = adpWork.ads;
+      const keep = {}; [...adpWork.campaigns, ...adpWork.ads].forEach(id => { if (adpWork.labels[id]) keep[id] = adpWork.labels[id]; }); t.config.labels = keep; }
+    adpClose(); trigRender(); trigSync(); if (typeof scheduleSave === 'function') scheduleSave(); return;
+  }
   adpPick = adpWork; adpChips(); adpClose();
   const r = document.querySelector('input[name="ad_mode"][value="ads"]'); if (r) { r.checked = true; onAdMode(); }
   if (typeof scheduleSave === 'function') scheduleSave();

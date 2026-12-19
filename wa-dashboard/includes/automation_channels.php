@@ -116,7 +116,9 @@ function auto_save_triggers(array $client, int $flowId, array $rows): void
         $list = fn($v) => array_values(array_filter(array_map('trim', is_array($v) ? array_map('strval', $v) : preg_split('/[\n,]+/', (string) $v)), 'strlen'));
         $cfg = match ($kinds[$k][2]) {
             'keywords' => ['keywords' => $list($c['keywords'] ?? []), 'match_type' => in_array($c['match_type'] ?? '', ['exact', 'starts', 'contains'], true) ? $c['match_type'] : 'contains'],
-            'ads'      => ['ad_ids' => $list($c['ad_ids'] ?? [])],
+            // Chosen in the ad picker (Ads Manager): single ads, whole campaigns, and their names for the chips.
+            'ads'      => ['ad_ids' => $list($c['ad_ids'] ?? []), 'campaign_ids' => $list($c['campaign_ids'] ?? []),
+                           'labels' => array_slice(array_filter(array_map(fn($v) => is_scalar($v) ? mb_substr((string) $v, 0, 160) : '', (array) ($c['labels'] ?? [])), 'strlen'), 0, 200, true)],
             'posts'    => ['posts' => $list($c['posts'] ?? []), 'keywords' => $list($c['keywords'] ?? []),
                            'match_type' => in_array($c['match_type'] ?? '', ['exact', 'starts', 'contains'], true) ? $c['match_type'] : 'contains'],
             'forms'    => ['forms' => $list($c['forms'] ?? [])],
@@ -223,9 +225,19 @@ function auto_match_social(int $clientId, string $channel, string $text, string 
     if ($first)                       $ladder[3] = [$p . '_first'];
     foreach ($ladder as $i => $kinds) {
         if (!$kinds) continue;
-        $f = auto_trigger_flow($clientId, $kinds, function ($k, $c) use ($i, $kw, $trigger, $adId, $text) {
+        $f = auto_trigger_flow($clientId, $kinds, function ($k, $c) use ($i, $kw, $trigger, $adId, $text, $clientId) {
             if ($i === 0) return $kw($k, $c);
-            if ($i === 1) return $trigger === 'ad' && (empty($c['ad_ids']) || in_array($adId, (array) $c['ad_ids'], true));
+            if ($i === 1) {
+                if ($trigger !== 'ad') return false;
+                $ads = array_map('strval', (array) ($c['ad_ids'] ?? [])); $camps = array_map('strval', (array) ($c['campaign_ids'] ?? []));
+                if (!$ads && !$camps) return true;                                     // any ad
+                if (in_array($adId, $ads, true)) return true;                          // a chosen ad
+                if ($camps && $adId !== '') {                                          // an ad of a chosen campaign (new ads too)
+                    require_once __DIR__ . '/ad_picker.php';
+                    return in_array(adp_campaign_of($clientId, $adId), $camps, true);
+                }
+                return false;
+            }
             if ($i === 2) return auto_keywords_match($c, $text);
             return true;
         });
