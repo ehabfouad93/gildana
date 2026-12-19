@@ -21,6 +21,10 @@
             "url": "#services"
         },
         {
+            "label": "Insights",
+            "url": "#insights"
+        },
+        {
             "label": "Work",
             "url": "#work"
         },
@@ -251,5 +255,22 @@
                 "url": "#"
             }
         ]
+    },
+    "insights": {
+        "enabled": true,
+        "eyebrow": "Gildana Insights",
+        "title": "Every ad platform.",
+        "title_gold": "One dashboard.",
+        "lede": "Our own platform for brands and agencies: Meta, Google, TikTok, Snapchat, LinkedIn and programmatic in one live view, joined to your website, SEO, AI-search visibility and CRM, so you see what you spent, what it brought and what to do next.",
+        "points": [
+            "All your ad accounts and currencies in one live report",
+            "The ad, interest and page behind every lead",
+            "Website analytics, heatmaps, SEO and AI-search visibility",
+            "Client reports by link, with approvals before launch"
+        ],
+        "app_url": "https://insights.gildana.net",
+        "tour_label": "See everything inside",
+        "form_title": "Request to join",
+        "success": "That's with us. We'll reply by email today or the next working day to book a short call and open your workspace."
     }
 }

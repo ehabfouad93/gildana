@@ -13,6 +13,14 @@ $testimonials = $data['testimonials'] ?? [];
 $clients = $data['clients'] ?? [];
 $contact = $data['contact'] ?? [];
 $footer = $data['footer'] ?? [];
+$insights = insights_section($data);
+// The Insights link in the menu, also when site.json predates the section.
+if ($insights['enabled'] && !in_array('#insights', array_column($nav, 'url'), true)) {
+    $at = array_search('#services', array_column($nav, 'url'), true);
+    array_splice($nav, $at === false ? count($nav) : $at + 1, 0, [['label' => 'Insights', 'url' => '#insights']]);
+}
+$joinState = (string) ($_GET['join'] ?? '');
+$joinError = $joinState === 'error' ? mb_substr((string) ($_GET['msg'] ?? ''), 0, 200) : '';
 $messageSent = isset($_GET['sent']);
 $newsletterSent = isset($_GET['joined']);
 ?>
@@ -136,6 +144,79 @@ $newsletterSent = isset($_GET['joined']);
       </div>
     </div>
   </section>
+
+  <?php if ($insights['enabled']): ?>
+  <section class="insights-join" id="insights">
+    <div class="contact-inner">
+      <div class="contact-side insights-side">
+        <div class="eyebrow"><?= e($insights['eyebrow']) ?></div>
+        <h2><?= e($insights['title']) ?> <span class="gold"><?= e($insights['title_gold']) ?></span></h2>
+        <p class="lede"><?= e($insights['lede']) ?></p>
+        <ul class="insights-points">
+          <?php foreach ($insights['points'] as $point): ?>
+            <li><?= e($point) ?></li>
+          <?php endforeach; ?>
+        </ul>
+        <a class="insights-tour" href="<?= e($insights['app_url']) ?>/" target="_blank" rel="noopener"><?= e($insights['tour_label']) ?> <?= svg_arrow_right(12) ?></a>
+      </div>
+      <div class="contact-form-wrap">
+        <h3 class="insights-form-title"><?= e($insights['form_title']) ?></h3>
+        <?php if ($joinState === 'sent'): ?>
+          <div class="contact-sent"><strong>Thank you.</strong> <?= e($insights['success']) ?></div>
+        <?php else: ?>
+          <?php if ($joinState === 'error'): ?>
+            <div class="insights-error" role="alert"><?= e($joinError ?: 'Something went wrong. Please try again.') ?></div>
+          <?php endif; ?>
+          <form class="contact-form insights-form" action="<?= e($insights['app_url']) ?>/api/join" method="post">
+            <input type="hidden" name="return" value="<?= e(current_page_url()) ?>">
+            <?php foreach (['utm_source', 'utm_medium', 'utm_campaign'] as $k): ?>
+              <?php if (!empty($_GET[$k])): ?><input type="hidden" name="<?= $k ?>" value="<?= e(mb_substr((string) $_GET[$k], 0, 100)) ?>"><?php endif; ?>
+            <?php endforeach; ?>
+            <div class="row-2">
+              <div class="field"><input type="text" name="name" placeholder="Your Name *" required maxlength="120" autocomplete="name"></div>
+              <div class="field"><input type="text" name="jobTitle" placeholder="Job Title" maxlength="120" autocomplete="organization-title"></div>
+            </div>
+            <div class="row-2">
+              <div class="field"><input type="email" name="email" placeholder="Work Email *" required maxlength="190" autocomplete="email"></div>
+              <div class="field"><input type="tel" name="phone" placeholder="WhatsApp Number" maxlength="32" autocomplete="tel"></div>
+            </div>
+            <div class="row-2">
+              <div class="field"><input type="text" name="company" placeholder="Business or Agency Name" maxlength="150" autocomplete="organization"></div>
+              <div class="field"><input type="text" name="site" placeholder="Website" maxlength="200" autocomplete="url"></div>
+            </div>
+            <div class="row-2">
+              <div class="field">
+                <select name="kind" aria-label="You are">
+                  <option value="brand">One business</option>
+                  <option value="agency">An agency (several brands)</option>
+                </select>
+              </div>
+              <div class="field">
+                <select name="adSpend" aria-label="Monthly ad spend">
+                  <option value="">Monthly ad spend</option>
+                  <option value="under_5k">Under $5,000 a month</option>
+                  <option value="5k_25k">$5,000 – $25,000 a month</option>
+                  <option value="25k_100k">$25,000 – $100,000 a month</option>
+                  <option value="over_100k">Over $100,000 a month</option>
+                  <option value="not_yet">Not advertising yet</option>
+                </select>
+              </div>
+            </div>
+            <fieldset class="insights-platforms">
+              <legend>Where you advertise</legend>
+              <?php foreach (['META' => 'Meta', 'GOOGLE' => 'Google Ads', 'TIKTOK' => 'TikTok', 'SNAPCHAT' => 'Snapchat', 'LINKEDIN' => 'LinkedIn', 'DV360' => 'DV360'] as $val => $label): ?>
+                <label><input type="checkbox" name="platforms" value="<?= $val ?>"> <?= e($label) ?></label>
+              <?php endforeach; ?>
+            </fieldset>
+            <div class="field"><textarea name="about" maxlength="2000" placeholder="What do you want to see in one place?"></textarea></div>
+            <div class="insights-hp" aria-hidden="true"><input type="text" name="hp_website" tabindex="-1" autocomplete="off"></div>
+            <button type="submit" class="submit">Request to join <?= svg_arrow_right(12) ?></button>
+          </form>
+        <?php endif; ?>
+      </div>
+    </div>
+  </section>
+  <?php endif; ?>
 
   <section class="portfolio" id="work">
     <div class="portfolio-inner">
