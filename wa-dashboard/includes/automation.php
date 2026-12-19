@@ -750,10 +750,10 @@ function auto_sheet_row(array $run, array $contact, array $ctx, array $fields, ?
         'tags'        => (string) ($contact['tags'] ?? ''),
     ];
     // The landing page's UTMs, kept on the contact by a tracked WhatsApp link (includes/wa_clicks.php).
-    if (array_intersect(array_map('strtolower', $fields), ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid', 'landing_page'])) {
+    if (array_intersect(array_map('strtolower', $fields), ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid', 'landing_page', 'click_page', 'referrer'])) {
         $cidU = (int) ($contact['contact_id'] ?? $run['contact_id'] ?? $contact['id'] ?? 0);
         $at = $cidU ? (json_decode((string) db_val("SELECT attributes FROM contacts WHERE id=?", [$cidU]), true) ?: []) : [];
-        foreach (['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid', 'landing_page'] as $uk) if (isset($at[$uk]) && is_scalar($at[$uk])) $available[$uk] = (string) $at[$uk];
+        foreach (['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid', 'landing_page', 'click_page', 'referrer'] as $uk) if (isset($at[$uk]) && is_scalar($at[$uk])) $available[$uk] = (string) $at[$uk];
     }
     // Anything captured (a question's "save answer as", the AI) is exportable too, under its own key.
     foreach ((array) ($ctx['fields'] ?? []) as $k => $v) {

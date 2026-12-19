@@ -57,10 +57,11 @@ function waclick_create(int $clientId, string $to, array $in): string
         $t = ''; for ($i = 0; $i < 7; $i++) $t .= $abc[random_int(0, strlen($abc) - 1)];
         $v = fn(string $k, int $n = 150) => ($x = trim((string) ($in[$k] ?? ''))) !== '' ? mb_substr($x, 0, $n) : null;
         try {
-            db_insert("INSERT INTO wa_clicks (client_id,token,to_phone,utm_source,utm_medium,utm_campaign,utm_content,utm_term,gclid,fbclid,page_url,referrer,ip_hash,created_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())",
-                [$clientId, $t, $to, $v('utm_source'), $v('utm_medium'), $v('utm_campaign'), $v('utm_content'), $v('utm_term'), $v('gclid'), $v('fbclid'),
-                 $v('page', 300), $v('ref', 300), substr(hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? '') . crypto_key()), 0, 16)]);
+            $hasAt = db_has_column('wa_clicks', 'click_page');
+            db_insert("INSERT INTO wa_clicks (client_id,token,to_phone,utm_source,utm_medium,utm_campaign,utm_content,utm_term,gclid,fbclid,page_url," . ($hasAt ? 'click_page,' : '') . "referrer,ip_hash,created_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?," . ($hasAt ? '?,' : '') . "?,?,NOW())",
+                array_merge([$clientId, $t, $to, $v('utm_source'), $v('utm_medium'), $v('utm_campaign'), $v('utm_content'), $v('utm_term'), $v('gclid'), $v('fbclid'), $v('page', 300)],
+                            $hasAt ? [$v('at', 300)] : [], [$v('ref', 300), substr(hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? '') . crypto_key()), 0, 16)]));
             return $t;
         } catch (Throwable $e) { /* a ref already taken: draw again */ }
     }
@@ -81,7 +82,9 @@ function waclick_match(array $client, array $contact, string $text): array
     if (!$c['contact_id']) db_run("UPDATE wa_clicks SET contact_id=?, matched_at=NOW() WHERE id=?", [$cid, (int) $c['id']]);
     $f = [];
     foreach (WACLICK_KEYS as $k) if ((string) ($c[$k] ?? '') !== '') $f[$k] = (string) $c[$k];
-    if ($c['page_url']) $f['landing_page'] = (string) $c['page_url'];
+    if ($c['page_url']) $f['landing_page'] = (string) $c['page_url'];          // where the ad led them
+    if (!empty($c['click_page'])) $f['click_page'] = (string) $c['click_page']; // where they tapped the button
+    if (!empty($c['referrer'])) $f['referrer'] = (string) $c['referrer'];       // the site before the landing page
     if (!$f) return [];
     // Saved details on the contact (Contacts → Edit, exports, {{utm_campaign}} later on).
     $row = db_row("SELECT attributes FROM contacts WHERE id=?", [$cid]);

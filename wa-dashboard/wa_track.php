@@ -34,7 +34,8 @@ $J = JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON
     var m = h.match(WA); if (!m) return;
     var u; try { u = new URL(h.replace(/^whatsapp:\/\//i, 'https://api.whatsapp.com/'), location.href); } catch (e) { return; }
     var p = new URLSearchParams({ k: K, to: m[1] || u.searchParams.get('phone') || '', text: u.searchParams.get('text') || '',
-                                  page: (saved.page || location.href).slice(0, 300), ref: (saved.ref || document.referrer || '').slice(0, 300) });
+                                  page: (saved.page || location.href).slice(0, 300), at: location.href.slice(0, 300),
+                                  ref: (saved.ref || document.referrer || '').slice(0, 300) });
     KEYS.forEach(function (k) { if (saved[k]) p.set(k, saved[k]); });
     a.setAttribute('href', B + '/wa_go.php?' + p.toString());
   }
