@@ -22,7 +22,9 @@ $steps = [];
 foreach (db_all("SELECT * FROM flow_steps WHERE flow_id=? ORDER BY sort, id", [$fid]) as $i => $st) {
     $c = json_decode((string) $st['config'], true) ?: [];
     $words = trim((string) ($c['body'] ?? $c['prompt'] ?? $c['intro'] ?? $c['caption'] ?? $c['message'] ?? $c['tag'] ?? $c['field'] ?? ''));
-    $steps[(int) $st['id']] = ['n' => $i + 1, 'type' => (string) $st['type'], 'name' => $stepNames[$st['type']] ?? ucfirst(str_replace('_', ' ', (string) $st['type'])),
+    $btnTitles = in_array($st['type'], ['buttons', 'list_msg'], true)
+        ? array_values(array_filter(array_map(fn($b) => trim((string) ($b['title'] ?? '')), (array) ($c[$st['type'] === 'buttons' ? 'buttons' : 'options'] ?? [])))) : [];
+    $steps[(int) $st['id']] = ['buttons' => $btnTitles, 'n' => $i + 1, 'type' => (string) $st['type'], 'name' => $stepNames[$st['type']] ?? ucfirst(str_replace('_', ' ', (string) $st['type'])),
                                'words' => $words, 'save_as' => trim((string) ($c['save_as'] ?? '')),
                                'asks' => in_array($st['type'], ['buttons', 'question', 'list_msg', 'ai_chat', 'ai_branch', 'comment_dm'], true)];
 }
@@ -122,6 +124,25 @@ if (replies_ready()) {
         if (count($answers[$sid] ?? []) < 6) $answers[$sid][] = $a;
     }
 }
+/* Each button's taps: how many people chose it, for every button of the step (0 included). Answers
+   recorded on steps that were re-created before steps kept their ids count by the button's title. */
+$taps = []; $typed = [];
+if (replies_ready()) {
+    $known = array_keys($steps);
+    foreach ($steps as $sid => $st) {
+        if (!$st['buttons']) continue;
+        $lower = array_map(fn($t) => mb_strtolower($t), $st['buttons']);
+        $rows = db_all("SELECT run_id, step_id, body FROM reply_events WHERE flow_id=? AND (step_id=? OR step_id IS NULL OR step_id NOT IN (" . implode(',', array_map('intval', $known ?: [0])) . ")) ORDER BY id", [$fid, $sid]);
+        $per = array_fill_keys($st['buttons'], []); $other = [];
+        foreach ($rows as $r) {
+            $i = array_search(mb_strtolower(trim((string) $r['body'])), $lower, true);
+            if ($i !== false) $per[$st['buttons'][$i]][(int) $r['run_id']] = true;
+            elseif ((int) $r['step_id'] === $sid) $other[(string) $r['body']] = ($other[(string) $r['body']] ?? 0) + 1;
+        }
+        $taps[$sid] = array_map('count', $per);
+        arsort($other); $typed[$sid] = array_slice($other, 0, 4, true);
+    }
+}
 $sent = [];
 foreach ($perStep as $p) $sent[(int) $p['step_id']] = $p;
 $runAnswers = [];
@@ -186,7 +207,12 @@ page_head('Report — ' . $flow['name'], $actions);
               <span class="text-muted" style="font-size:12px"><?= (int) $h['waiting'] ? (int) $h['waiting'] . ' waiting for an answer' : '' ?><?= (int) $h['waiting'] && (int) $h['stopped'] ? ' · ' : '' ?><?= (int) $h['stopped'] ? (int) $h['stopped'] . ' stopped' : '' ?></span>
             <?php else: ?><span class="text-muted">—</span><?php endif; ?></td>
         <td class="text-muted"><?= isset($sent[$sid]) ? (int) $sent[$sid]['sends'] . ' · ' . (int) $sent[$sid]['read'] : '—' ?></td>
-        <td style="max-width:340px"><?php if (!empty($answers[$sid])): ?>
+        <td style="max-width:340px"><?php if (isset($taps[$sid])): $tot = array_sum($taps[$sid]); ?>
+            <div class="ar-taps"><?php foreach ($taps[$sid] as $title => $n): $pc = $tot ? round(100 * $n / $tot) : 0; ?>
+              <div class="ar-tap" title="<?= e($title) ?>"><span class="ar-tap-t"><?= e(mb_strimwidth($title, 0, 34, '…')) ?></span><span class="ar-tap-bar"><i style="width:<?= $pc ?>%"></i></span><strong><?= number_format($n) ?></strong><span class="text-muted"><?= $pc ?>%</span></div>
+            <?php endforeach; ?></div>
+            <div class="text-muted" style="font-size:11.5px;margin-top:2px"><?= number_format($tot) ?> tapped a button<?php if (!empty($typed[$sid])): ?> · typed instead: <?php foreach ($typed[$sid] as $tb => $tn): ?><span class="pill gray" style="margin:2px 2px 0 0;font-size:11px" title="<?= e($tb) ?>"><?= e(mb_strimwidth($tb, 0, 20, '…')) ?> · <?= (int) $tn ?></span><?php endforeach; ?><?php endif; ?></div>
+          <?php elseif (!empty($answers[$sid])): ?>
             <?php foreach ($answers[$sid] as $a): ?><span class="pill <?= $a['kind'] === 'button' ? 'blue' : 'gray' ?>" style="margin:0 4px 4px 0;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:bottom" title="<?= e((string) $a['body']) ?>"><?= e(mb_strimwidth((string) $a['body'], 0, 32, '…')) ?> · <?= (int) $a['n'] ?></span><?php endforeach; ?>
             <div class="text-muted" style="font-size:11.5px"><?= number_format((int) $answerN[$sid]) ?> answer<?= (int) $answerN[$sid] === 1 ? '' : 's' ?></div>
           <?php elseif ($st['asks']): ?><span class="text-muted">No answers yet</span><?php else: ?><span class="text-muted">—</span><?php endif; ?></td>
@@ -229,4 +255,7 @@ page_head('Report — ' . $flow['name'], $actions);
   </table></div>
 </div>
 
+<style>.ar-taps{display:flex;flex-direction:column;gap:4px}.ar-tap{display:grid;grid-template-columns:minmax(80px,1fr) 70px auto auto;gap:6px;align-items:center;font-size:12.5px}
+.ar-tap-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext;text-align:left}.ar-tap-bar{height:6px;border-radius:3px;background:var(--line,#e5e7eb);overflow:hidden}.ar-tap-bar i{display:block;height:100%;background:var(--accent,#7c3aed)}
+.ar-tap .text-muted{font-size:11px}</style>
 <?php layout_footer(); ?>
