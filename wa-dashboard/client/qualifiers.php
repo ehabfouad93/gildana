@@ -86,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_
     if (!$f) { flash('Qualifier not found.', 'error'); redirect('qualifiers.php'); }
     $r = automation_send_now($CLIENT, $f);
     if ($r['error'] !== '') flash('Send failed: ' . $r['error'], 'error');
-    else flash("Sent now: {$r['imported']} new · {$r['retried']} retried · {$r['skipped']} already in this qualifier · {$r['invalid']} invalid of {$r['rows']} rows.");
+    else flash(automation_send_now_message($r));
     redirect('qualifiers.php');
 }
 

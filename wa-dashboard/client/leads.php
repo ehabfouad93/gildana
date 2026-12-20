@@ -47,7 +47,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'resco
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'import_now') {
     verify_csrf();
     $r = automation_ingest_flow($CLIENT, $flow);
-    if ($r['error'] !== '') {
+    if (!empty($r['no_sheet'])) {
+        flash('This qualifier has no sheet to import from — upload a file here, or add a sheet in its settings.', 'warn');
+    } elseif ($r['error'] !== '') {
         flash('Import failed: ' . $r['error'], 'error');
     } else {
         trigger_worker();

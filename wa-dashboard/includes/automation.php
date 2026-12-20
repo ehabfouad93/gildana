@@ -2815,7 +2815,8 @@ function automation_ingest_flow(array $client, array $flow, int $maxRows = 500):
     }
 
     $url = trim((string) ($sc['csv_url'] ?? ''));
-    if ($url === '') { $res['error'] = 'No sheet chosen. Open the automation and pick one.'; return $res; }
+    // No sheet is fine: the leads come from uploaded files (or are added by hand) — nothing to read.
+    if ($url === '') { $res['no_sheet'] = true; return $res; }
 
     /* A Google Sheet, a CSV or Excel file in Google Drive or Dropbox, or any public link to one
        (includes/sheets_io.php — https only, every redirect checked against private addresses). */
@@ -2987,8 +2988,22 @@ function automation_send_now(array $client, array $flow): array
     );
     db_run("UPDATE flow_runs SET status='queued', updated_at=NOW() WHERE flow_id=? AND status='blocked' AND grade IS NULL",
         [(int) $flow['id']]);
+    // Everyone now waiting to be sent: the new rows, the uploaded leads not sent yet, the retried ones.
+    $r['queued'] = (int) db_val("SELECT COUNT(*) FROM flow_runs WHERE flow_id=? AND status='queued'", [(int) $flow['id']]);
     trigger_worker();   // start sending immediately in the background
     return $r;
+}
+
+/** What "Send now" did, in words, for the Lead Qualifier pages. */
+function automation_send_now_message(array $r): string
+{
+    $q = (int) ($r['queued'] ?? 0);
+    if (!empty($r['no_sheet'])) {
+        return $q ? 'Sending now to ' . number_format($q) . ' waiting lead' . ($q === 1 ? '' : 's') . ((int) $r['retried'] ? ' (' . (int) $r['retried'] . ' retried)' : '') . ' — no sheet to read; the leads come from your uploads.'
+                  : 'Nothing to send: every lead was already sent. Upload a file (or add a sheet) to add new leads.';
+    }
+    return "Sent now: {$r['imported']} new · {$r['retried']} retried · {$r['skipped']} already in this qualifier · {$r['invalid']} invalid of {$r['rows']} rows."
+         . ($q ? ' ' . number_format($q) . ' sending now.' : '');
 }
 
 /**

@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_
     if ($r['error'] !== '') {
         flash('Send failed: ' . $r['error'], 'error');
     } else {
-        flash("Sent now: {$r['imported']} new · {$r['retried']} retried · {$r['skipped']} already in this qualifier · {$r['invalid']} invalid of {$r['rows']} rows.");
+        flash(automation_send_now_message($r));
     }
     redirect('qualifier_edit.php?id=' . $id);
 }
