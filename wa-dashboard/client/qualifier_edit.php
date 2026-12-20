@@ -144,7 +144,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
         // The AI conversation drives qualification: it answers the lead's reply directly and
         // asks the scripted questions naturally (skipping any already answered). Questions live
         // inside the ai_chat node — no rigid one-by-one question sends.
-        if ($knowledge !== '' || $questions || $chatGoals || $chatCaptures) $chain[] = ['type' => 'ai_chat', 'config' => [
+        /* Any part of the AI section filled in — or knowledge sources attached — turns the AI
+           conversation on. (Only a persona or instructions used to leave it out entirely, so
+           the lead's reply went straight to scoring and nobody answered them.) */
+        $hasKbSources = false;
+        try { $hasKbSources = (bool) db_val("SELECT 1 FROM kb_sources WHERE flow_id=? LIMIT 1", [$id]); } catch (Throwable $e) {}
+        if ($knowledge !== '' || $questions || $chatGoals || $chatCaptures || $chatPersona !== '' || $chatInstructions !== '' || $chatIntro !== '' || $hasKbSources) $chain[] = ['type' => 'ai_chat', 'config' => [
             'knowledge' => $knowledge, 'intro' => $chatIntro, 'persona' => $chatPersona,
             'instructions' => $chatInstructions, 'questions' => $questions,
             'goals' => $chatGoals, 'captures' => $chatCaptures, 'max_turns' => $chatMaxTurns,

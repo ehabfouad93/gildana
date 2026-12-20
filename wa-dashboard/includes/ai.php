@@ -263,7 +263,7 @@ function ai_chat_reply(array $client, array $transcript, string $latest, string 
           . "\n\nWrite your reply now as JSON.";
 
     $res = ai_complete($client, $system, [['role' => 'user', 'content' => $user]], 500);
-    if (!$res['ok']) return ['ok' => false, 'reply' => '', 'done' => false, 'interested' => true, 'reason' => '', 'captured' => []];
+    if (!$res['ok']) return ['ok' => false, 'reply' => '', 'done' => false, 'interested' => true, 'reason' => '', 'captured' => [], 'error' => (string) ($res['error'] ?? 'No response from the AI')];
 
     $json = ai_extract_json($res['text']);
     if ($json === null || !isset($json['reply'])) {

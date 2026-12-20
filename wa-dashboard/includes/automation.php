@@ -287,6 +287,12 @@ function auto_chat_turn(array $client, array &$run, array $step, array $contact,
     if ($r['ok'] && $r['reply'] !== '') {
         auto_send($client, $run, $step, $contact, 'text', fn() => channel_send_text($client, $to, $r['reply']), $r['reply']);
         auto_log($ctx, 'assistant', $r['reply']);
+    } else {
+        // Nothing to send: say why, on the step (Problems) and for the inbound log, instead of silence.
+        $why = !$r['ok'] ? 'AI error: ' . (string) ($r['error'] ?? 'no response') : 'The AI returned an empty answer';
+        auto_step_event($run, (int) $step['id'], 'stalled', $r['ok'] ? 'ai_empty' : 'ai_error');
+        $GLOBALS['auto_last_ai_error'] = $why;
+        if (!$r['ok']) return false;   // a failed call is not a turn: the next message tries again
     }
     foreach ((array) ($r['captured'] ?? []) as $k => $v) $ctx['fields'][(string) $k] = $v;
     $ctx['chat']['intro_sent'] = 1;
@@ -1299,7 +1305,8 @@ function automation_handle_inbound(array $client, array $contact, array $message
         $err = (string) db_val(
             "SELECT error_title FROM messages WHERE contact_id=? AND direction='out' AND status='failed'
               ORDER BY id DESC LIMIT 1", [(int) $contact['id']]);
-        $detail = $err !== '' ? $err : ($detail !== '' ? $detail : 'The flow ran but no message went out (check credits)');
+        $detail = !empty($GLOBALS['auto_last_ai_error']) ? (string) $GLOBALS['auto_last_ai_error']
+                : ($err !== '' ? $err : ($detail !== '' ? $detail : 'The flow ran but no message went out (check credits)'));
     }
 
     auto_note_inbound($client, $contact, (string) ($message['text'] ?? ''), $decision, $detail);
@@ -1341,6 +1348,16 @@ function auto_inbound_decide(array $client, array $contact, array $message, stri
     }
 
     $run = auto_active_run((int) $contact['id']) ?? auto_revive_no_answer($contact);
+    /* A tap or a swipe-reply names the message it answers. When that message came from a
+       conversation still waiting for its answer, that one resumes — not simply the newest
+       one (several qualifiers or automations can be waiting on the same person). */
+    $ctxId = (string) ($message['context_id'] ?? '');
+    if ($ctxId !== '') {
+        $byMsg = db_row("SELECT r.* FROM flow_messages fm JOIN flow_runs r ON r.id=fm.run_id
+                          WHERE fm.wa_message_id=? AND r.contact_id=? AND r.status='waiting_input' ORDER BY r.id DESC LIMIT 1",
+                        [$ctxId, (int) $contact['id']]);
+        if ($byMsg) $run = $byMsg;
+    }
     // They answered on another channel than the conversation started on: carry on there.
     if ($run && isset($run['channel']) && $run['channel'] !== $channel && $run['status'] === 'waiting_input') {
         db_run("UPDATE flow_runs SET channel=? WHERE id=?", [$channel, (int) $run['id']]);

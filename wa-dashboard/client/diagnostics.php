@@ -250,8 +250,20 @@ if (!$quals) {
     $problems = [];
     foreach ($activeQ as $f) {
         $sc = json_decode((string) $f['source_config'], true) ?: [];
-        if (empty($sc['csv_url'])) $problems[] = '"' . $f['name'] . '" has no Google Sheet CSV URL.';
-        if (!$f['first_step_id']) $problems[] = '"' . $f['name'] . '" has no outreach template / steps configured.';
+        // A sheet is optional: leads also come from uploads and contacts lists.
+        if (!$f['first_step_id']) { $problems[] = '"' . $f['name'] . '" has no outreach template / steps configured.'; continue; }
+        if (!db_val("SELECT 1 FROM flow_steps WHERE flow_id=? AND type='ai_chat' LIMIT 1", [(int) $f['id']]))
+            $problems[] = '"' . $f['name'] . '" has no AI conversation — fill in its "AI conversation" section (knowledge, questions or goals) and Save, or nobody answers the lead\'s reply.';
+        // Replies that came in but were left unanswered: the AI tried and nothing went out.
+        $stuck = 0;
+        foreach (db_all("SELECT r.context FROM flow_runs r JOIN flow_steps s ON s.id=r.current_step_id
+                          WHERE r.flow_id=? AND r.status='waiting_input' AND s.type='ai_chat' AND r.updated_at > NOW() - INTERVAL 7 DAY
+                          ORDER BY r.id DESC LIMIT 300", [(int) $f['id']]) as $wr) {
+            $tr = (array) ((json_decode((string) $wr['context'], true) ?: [])['transcript'] ?? []);
+            $lastMsg = $tr ? end($tr) : null;
+            if (is_array($lastMsg) && ($lastMsg['role'] ?? '') === 'user') $stuck++;   // their message, still unanswered
+        }
+        if ($stuck) $problems[] = '"' . $f['name'] . '": ' . $stuck . ' lead(s) replied but the AI has not answered yet — see "Why incoming messages were or weren\'t answered" below, and press "Test AI key".';
     }
     if (!($CLIENT['ai_provider'] && $CLIENT['ai_api_key_enc'])) $problems[] = 'No AI key set — leads will score 0.';
     if ($problems) $add('fail', 'Lead qualifiers', count($activeQ) . ' active, but:', implode(' ', $problems));
