@@ -150,7 +150,7 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
       ?>
         <tr>
           <td><strong><?= e((string) $f['name']) ?></strong> <?= $f['status'] === 'draft' ? '<span class="pill gray">draft</span>' : '' ?></td>
-          <td><?= !empty($sc['csv_url']) ? '<span class="pill green">connected</span>' : '<span class="pill gray">not set</span>' ?></td>
+          <td><?= (!empty($sc['csv_url']) || !empty($sc['sheet_id'])) ? '<span class="pill green">sheet</span> ' : '' ?><?= !empty($sc['list_id']) ? '<span class="pill green">list</span>' : '' ?><?= (empty($sc['csv_url']) && empty($sc['sheet_id']) && empty($sc['list_id'])) ? '<span class="pill gray">uploads</span>' : '' ?></td>
           <?php $m_ = $mc[(int) $f['id']] ?? ['sent' => 0, 'read' => 0, 'unread' => 0, 'failed' => 0]; $ll = 'leads.php?flow=' . (int) $f['id'] . '&msg='; ?>
           <td class="num"><a href="leads.php?flow=<?= (int) $f['id'] ?>"><?= (int) $f['leads'] ?></a></td>
           <td class="num"><a href="<?= $ll ?>sent"><?= $m_['sent'] ?></a></td>

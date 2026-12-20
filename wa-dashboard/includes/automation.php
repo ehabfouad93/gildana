@@ -2787,6 +2787,53 @@ function auto_col_index(array $cols, array $map, string $key, array $aliases): ?
  */
 function automation_ingest_flow(array $client, array $flow, int $maxRows = 500): array
 {
+    /* Leads come from a sheet/link, from a contacts list, or both. The list is read first
+       (cheap, local); the sheet after, and their counts add up in one result. */
+    $sc     = json_decode((string) $flow['source_config'], true) ?: [];
+    $listId = (int) ($sc['list_id'] ?? 0);
+    $res    = automation_ingest_sheet_source($client, $flow, $maxRows);
+    if ($listId <= 0) return $res;
+    $l = automation_ingest_list($client, $flow, $listId, $maxRows);
+    foreach (['imported', 'skipped', 'invalid', 'rows', 'over'] as $k) $res[$k] = (int) ($res[$k] ?? 0) + (int) ($l[$k] ?? 0);
+    $res['list'] = $l;
+    if (!empty($res['no_sheet'])) { unset($res['no_sheet']); $res['list_only'] = true; }
+    if ($l['error'] !== '') $res['error'] = trim($res['error'] . ' ' . $l['error']);
+    return $res;
+}
+
+/**
+ * Enrol a contacts list's members into a qualifier: those with a phone number who haven't opted
+ * out and aren't in it yet. Read again on every fetch, so people added to the list later are
+ * picked up by themselves. One person, one run — the same flow:contact key as a sheet import.
+ */
+function automation_ingest_list(array $client, array $flow, int $listId, int $maxRows = 500): array
+{
+    $res = ['imported' => 0, 'skipped' => 0, 'invalid' => 0, 'over' => 0, 'rows' => 0, 'error' => '', 'name' => ''];
+    $cid = (int) $client['id'];
+    $name = db_val("SELECT name FROM contact_lists WHERE id=? AND client_id=?", [$listId, $cid]);
+    if ($name === null || $name === false) { $res['error'] = 'The contacts list this qualifier reads was deleted — pick another one.'; return $res; }
+    $res['name'] = (string) $name;
+    $res['rows'] = (int) db_val("SELECT COUNT(*) FROM contact_list_members WHERE list_id=?", [$listId]);
+    // Members not reachable on WhatsApp: no number (email-only) or opted out.
+    $res['invalid'] = (int) db_val(
+        "SELECT COUNT(*) FROM contact_list_members lm JOIN contacts c ON c.id=lm.contact_id
+          WHERE lm.list_id=? AND (c.phone_e164='' OR c.opt_in_status='out' OR c.opted_out_at IS NOT NULL)", [$listId]);
+    $todo = db_all(
+        "SELECT c.* FROM contact_list_members lm JOIN contacts c ON c.id=lm.contact_id
+          WHERE lm.list_id=? AND c.client_id=? AND c.phone_e164<>'' AND c.opt_in_status<>'out' AND c.opted_out_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM flow_runs r WHERE r.flow_id=? AND r.contact_id=c.id)
+          ORDER BY c.id LIMIT " . ((int) $maxRows + 1), [$listId, $cid, (int) $flow['id']]);
+    foreach ($todo as $i => $contact) {
+        if ($i >= $maxRows) { $res['over']++; continue; }
+        if (automation_enqueue_lead($client, $flow, $contact)) $res['imported']++; else $res['skipped']++;
+    }
+    $res['skipped'] += max(0, $res['rows'] - $res['invalid'] - count($todo));
+    return $res;
+}
+
+/** The sheet / link half of a qualifier's sources. */
+function automation_ingest_sheet_source(array $client, array $flow, int $maxRows = 500): array
+{
     $res = ['imported' => 0, 'skipped' => 0, 'invalid' => 0, 'repeated' => 0, 'over' => 0, 'rows' => 0, 'error' => '', 'notes' => []];
     $seen = [];
     $line = 1;
@@ -2998,11 +3045,18 @@ function automation_send_now(array $client, array $flow): array
 function automation_send_now_message(array $r): string
 {
     $q = (int) ($r['queued'] ?? 0);
+    $l = $r['list'] ?? null;
+    if (!empty($r['list_only'])) {
+        return 'List "' . $l['name'] . '": ' . number_format((int) $l['imported']) . ' new' . ((int) $l['skipped'] ? ' · ' . number_format((int) $l['skipped']) . ' already in this qualifier' : '')
+             . ((int) $l['invalid'] ? ' · ' . number_format((int) $l['invalid']) . ' with no number or opted out' : '')
+             . ((int) $r['retried'] ? ' · ' . (int) $r['retried'] . ' retried' : '') . '.'
+             . ($q ? ' ' . number_format($q) . ' sending now.' : ' Nothing new to send.');
+    }
     if (!empty($r['no_sheet'])) {
         return $q ? 'Sending now to ' . number_format($q) . ' waiting lead' . ($q === 1 ? '' : 's') . ((int) $r['retried'] ? ' (' . (int) $r['retried'] . ' retried)' : '') . ' — no sheet to read; the leads come from your uploads.'
                   : 'Nothing to send: every lead was already sent. Upload a file (or add a sheet) to add new leads.';
     }
-    return "Sent now: {$r['imported']} new · {$r['retried']} retried · {$r['skipped']} already in this qualifier · {$r['invalid']} invalid of {$r['rows']} rows."
+    return ($l ? 'Sheet + list "' . $l['name'] . '" — ' : '') . "Sent now: {$r['imported']} new · {$r['retried']} retried · {$r['skipped']} already in this qualifier · {$r['invalid']} invalid of {$r['rows']} rows."
          . ($q ? ' ' . number_format($q) . ' sending now.' : '');
 }
 
@@ -3016,7 +3070,7 @@ function automation_ingest_sheets(int $maxRowsPerFlow = 500): int
     $total = 0;
     foreach ($flows as $flow) {
         $sc = json_decode((string) $flow['source_config'], true) ?: [];
-        if (trim((string) ($sc['csv_url'] ?? '')) === '' && trim((string) ($sc['sheet_id'] ?? '')) === '') continue;
+        if (trim((string) ($sc['csv_url'] ?? '')) === '' && trim((string) ($sc['sheet_id'] ?? '')) === '' && empty($sc['list_id'])) continue;
         $interval = max(1, (int) ($sc['fetch_interval_min'] ?? 15));
         if (!empty($sc['last_fetched_at']) && strtotime((string) $sc['last_fetched_at']) > time() - $interval * 60) continue;
         $client = db_row("SELECT * FROM clients WHERE id=?", [(int) $flow['client_id']]);
