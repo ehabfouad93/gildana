@@ -282,7 +282,8 @@ function auto_chat_turn(array $client, array &$run, array $step, array $contact,
     $knowledge = kb_select((string) ($cfg['knowledge'] ?? ''), kb_text_for_flow((int) ($run['flow_id'] ?? 0)), $latest . ' ' . $latest . ' ' . $recent);
     $r = ai_chat_reply($client, $ctx['transcript'], $latest,
             $knowledge, (string) ($cfg['persona'] ?? ''),
-            $goals, (array) ($cfg['captures'] ?? []), (string) ($cfg['instructions'] ?? ''));
+            $goals, (array) ($cfg['captures'] ?? []),
+            trim((string) ($cfg['instructions'] ?? '') . (!empty($ctx['focus']) ? "\n" . (string) $ctx['focus'] : '')));
     if ($r['ok'] && $r['reply'] !== '') {
         auto_send($client, $run, $step, $contact, 'text', fn() => channel_send_text($client, $to, $r['reply']), $r['reply']);
         auto_log($ctx, 'assistant', $r['reply']);
@@ -296,6 +297,70 @@ function auto_chat_turn(array $client, array &$run, array $step, array $contact,
         $run['grade'] = 'not_interested';
     }
     return !empty($r['done']) || $turns >= $maxTurns;
+}
+
+/**
+ * Which of the first message's buttons this reply is: the tapped quick reply, its title typed
+ * out, or its number ("2") — a personal number sends the choices as a numbered list.
+ * $routes: [['title','reply','then','focus','points'], …]. Null when it is none of them.
+ */
+function auto_template_route(array $routes, string $text, string $buttonId = ''): ?array
+{
+    $norm = fn($s) => mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $s)));
+    $t = $norm($text !== '' ? $text : $buttonId);
+    if ($t === '') return null;
+    foreach ($routes as $r) if (is_array($r) && $norm($r['title'] ?? '') !== '' && $norm($r['title']) === $t) return $r;
+    // "2", "2.", "2) …" → the second choice; Arabic-Indic digits too.
+    $d = strtr($t, ['٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9']);
+    if (preg_match('/^([1-9])(?:\s*[.)\-:]|\s*$)/u', $d, $m)) {
+        $list = array_values(array_filter($routes, fn($r) => is_array($r) && trim((string) ($r['title'] ?? '')) !== ''));
+        if (isset($list[(int) $m[1] - 1])) return $list[(int) $m[1] - 1];
+    }
+    return null;
+}
+
+/**
+ * Carry out a tapped button's own conversation: keep which one they chose, send its reply, and
+ * decide where the conversation goes next ($next) — the AI conversation (with this button's focus),
+ * or straight to the end (recorded, optionally as not interested). Returns 'unreachable' when the
+ * reply could not be addressed, else ''.
+ */
+function auto_template_route_apply(array $client, array &$run, array $step, array $contact, array &$ctx, array $route, &$next): string
+{
+    $title = trim((string) ($route['title'] ?? ''));
+    $ctx['fields']['first_choice'] = $title;
+    auto_set_contact_attr($contact, 'first_choice', mb_substr($title, 0, 200));
+    $run['score'] = (int) $run['score'] + (int) ($route['points'] ?? 0);
+    $then = (string) ($route['then'] ?? 'chat');
+
+    $reply = auto_render(trim((string) ($route['reply'] ?? '')), $contact, $ctx);
+    if ($reply !== '') {
+        if (function_exists('auto_route_for') && !auto_dry_run() && auto_route_for($client, $run, auto_cfg($step), $contact) === false) return 'unreachable';
+        $to = (string) ($contact['phone_e164'] ?? '');
+        $was = auto_replying(); auto_replying(true);   // an answer to them, not cold traffic
+        $ok = auto_send($client, $run, $step, $contact, 'text', fn() => channel_send_text($client, $to, $reply), $reply);
+        auto_replying($was);
+        if ($ok) {
+            auto_log($ctx, 'assistant', $reply);
+            // Their next message is answered by the AI — no extra intro on top of this reply.
+            $ctx['chat'] = ['intro_sent' => 1, 'turns' => 0];
+        }
+    }
+    $focus = trim((string) ($route['focus'] ?? ''));
+    $ctx['focus'] = 'The customer chose "' . $title . '" on the first message.' . ($focus !== '' ? ' ' . $focus : '');
+
+    if ($then === 'end' || $then === 'not_interested') {
+        if ($then === 'not_interested') {
+            $run['grade'] = 'not_interested';
+            $ctx['not_interested'] = ['reason' => 'Chose "' . $title . '"'];
+            $ctx['fields']['not_interested_reason'] = 'Chose "' . $title . '"';
+        }
+        // Skip the conversation and the scoring; still recorded by the collect step, when there is one.
+        $id = (int) $next; $guard = 0; $collect = null;
+        while ($id && $guard++ < 50) { $st = auto_step($id); if (!$st) break; if ($st['type'] === 'collect') { $collect = $id; break; } $id = (int) $st['next_step_id']; }
+        $next = $collect;
+    }
+    return '';
 }
 
 /* ── variable resolution for text bodies: {{name}}, {{phone}}, {{field}} ── */
@@ -1343,6 +1408,13 @@ function auto_inbound_decide(array $client, array $contact, array $message, stri
                 // "Save their choice as": the button they tapped, kept like a question's answer.
                 $saveAs = trim((string) ($cfg['save_as'] ?? ''));
                 if ($saveAs !== '') { $ctx['fields'][$saveAs] = (string) ($btns[$idx]['title'] ?? ''); auto_set_contact_attr($contact, $saveAs, (string) ($btns[$idx]['title'] ?? '')); }
+            }
+        } elseif ($type === 'template' && !empty($cfg['routes'])) {
+            // The first message's buttons: each one opens its own conversation (Lead Qualifier).
+            $route = auto_template_route((array) $cfg['routes'], $text, $buttonId);
+            if ($route !== null) {
+                $what = auto_template_route_apply($client, $run, $step, $contact, $ctx, $route, $next);
+                if ($what === 'unreachable') { $run['status'] = 'stopped'; auto_save_run($run, $ctx); return 'not_reachable|This person cannot be reached on ' . ($run['channel'] ?? 'whatsapp'); }
             }
         } elseif ($type === 'ai_branch') {
             $branches = (array) ($cfg['branches'] ?? []);

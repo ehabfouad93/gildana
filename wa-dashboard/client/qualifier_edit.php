@@ -80,13 +80,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
 
         // Compile a linear flow: template → questions → ai_chat → ai_score → collect → End.
         $chain = [];
+        /* The first message's buttons, each with its own conversation: a reply of its own, then
+           the AI conversation (with this button's focus) or straight to the end. */
+        $routes = [];
+        foreach ((array) ($_POST['route_title'] ?? []) as $ri => $rt) {
+            $rt = trim((string) $rt);
+            if ($rt === '') continue;
+            $then = (string) ($_POST['route_then'][$ri] ?? 'chat');
+            $routes[] = ['title' => mb_substr($rt, 0, 60), 'reply' => trim((string) ($_POST['route_reply'][$ri] ?? '')),
+                         'then' => in_array($then, ['chat', 'end', 'not_interested'], true) ? $then : 'chat',
+                         'focus' => trim((string) ($_POST['route_focus'][$ri] ?? '')), 'points' => (int) ($_POST['route_points'][$ri] ?? 0)];
+        }
         if ($PERSONAL) {
             // Same 'template' step type so the outreach sender still finds it, but carrying
             // its own text instead of a template id.
             $outText  = trim((string) ($_POST['outreach_text'] ?? ''));
             $outMedia = trim((string) ($_POST['outreach_media'] ?? ''));
             if ($outText !== '' || $outMedia !== '') {
-                $chain[] = ['type' => 'template', 'config' => ['text' => $outText, 'media' => $outMedia]];
+                // A personal number has no buttons: the choices go out as a numbered list under the message.
+                $full = $outText;
+                if ($routes) $full = trim($full . "\n\n" . implode("\n", array_map(fn($k, $r) => ($k + 1) . '. ' . $r['title'], array_keys($routes), $routes)));
+                $pc = ['text' => $full, 'media' => $outMedia];
+                if ($routes) $pc += ['text_base' => $outText, 'routes' => $routes];
+                $chain[] = ['type' => 'template', 'config' => $pc];
             }
         } elseif ($templateId) {
             // Collect ALL template parameters (header media/location/text, body vars, dynamic buttons)
@@ -119,6 +135,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
                 $btn[(string) $b['index']] = trim((string) ($_POST['btn_param'][$b['index']] ?? ''));
             }
             if ($btn) $tcfg['buttons'] = $btn;
+            // Only the template's own quick-reply buttons can be tapped.
+            $qr = array_map(fn($b) => mb_strtolower(trim((string) $b['text'])), array_filter((array) $tspec['buttons'], fn($b) => strtoupper((string) ($b['type'] ?? '')) === 'QUICK_REPLY'));
+            $routes = array_values(array_filter($routes, fn($r) => in_array(mb_strtolower($r['title']), $qr, true)));
+            if ($routes) $tcfg['routes'] = $routes;
             $chain[] = ['type' => 'template', 'config' => $tcfg];
         }
         // The AI conversation drives qualification: it answers the lead's reply directly and
@@ -210,7 +230,7 @@ foreach ($steps as $s) {
     if ($s['type'] === 'template') {
         $outreachId    = (int) ($c['template_id'] ?? 0);
         $outreachCfg   = $c;
-        $outreachText  = (string) ($c['text'] ?? '');
+        $outreachText  = (string) ($c['text_base'] ?? ($c['text'] ?? ''));
         $outreachMedia = (string) ($c['media'] ?? '');
     }
     elseif ($s['type'] === 'question') $questions[] = (string) ($c['body'] ?? '');
@@ -300,6 +320,10 @@ client_header('Qualifier · ' . $flow['name'], 'qualifier', $CLIENT);
       </div>
       <div class="hint">Sent as a photo with the message above as its caption.</div>
     </div>
+    <div class="field"><span class="lbl">Choices <span class="text-muted">(optional — sent as a numbered list under the message; they reply with the number or the words)</span></span>
+      <div id="routes"></div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="addRoute('')">+ Choice</button>
+    </div>
     <div class="alert info" style="font-size:12.5px">
       Sending from <strong>your own number</strong> — no template approval and no 24-hour window.
       Outreach goes out <strong><?= (int) ($CLIENT['slot_size'] ?: 15) ?> at a time</strong>, then pauses
@@ -319,6 +343,11 @@ client_header('Qualifier · ' . $flow['name'], 'qualifier', $CLIENT);
       <div class="hint">Sent to each new lead. After they reply, the AI asks your questions inside the 24h window.</div>
     </div>
     <div id="tvars"></div>
+    <div id="routes-wrap" style="display:none">
+      <h3 style="margin:14px 0 4px;font-size:14px">When they tap a button</h3>
+      <div class="hint" style="margin-bottom:8px">Each button opens its own conversation. Leave a button empty and the AI simply answers what they tapped.</div>
+      <div id="routes"></div>
+    </div>
   </div>
   <?php endif; ?>
 
@@ -436,7 +465,7 @@ async function uploadOutreachMedia(input){
 function renderTvars(){
   const sel=document.getElementById('tpl-select'); if(!sel) return;   // personal channel: no template picker
   const id=sel.value; const box=document.getElementById('tvars');
-  const spec=TPLSPEC[id]; if(!id||id==='0'||!spec){ box.innerHTML=''; return; }
+  const spec=TPLSPEC[id]; renderRoutes(spec); if(!id||id==='0'||!spec){ box.innerHTML=''; return; }
   let h=''; const hf=String(spec.header&&spec.header.format||'').toUpperCase();
   const loc=OUTCFG.header_loc||{};
   if(['IMAGE','VIDEO','DOCUMENT'].indexOf(hf)>=0){
@@ -472,6 +501,36 @@ function renderTvars(){
   box.innerHTML=h;
 }
 document.addEventListener('DOMContentLoaded',renderTvars);
+/* The first message's buttons → their own conversation. */
+const ROUTES = (OUTCFG.routes||[]);
+function savedRoute(title){ const t=String(title||'').trim().toLowerCase(); return ROUTES.find(r=>String(r.title||'').trim().toLowerCase()===t)||{}; }
+function routeRow(title, editable){
+  const r=savedRoute(title); const then=r.then||'chat'; const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const opt=(v,l)=>'<option value="'+v+'"'+(then===v?' selected':'')+'>'+l+'</option>';
+  return '<div class="qroute" style="border:1px solid var(--border,#e3e3e3);border-radius:8px;padding:10px;margin-bottom:8px">'
+    +(editable
+      ? '<div style="display:flex;gap:8px;margin-bottom:6px"><input type="text" name="route_title[]" value="'+eatt(title)+'" maxlength="60" placeholder="Choice, e.g. أسعار الوحدات"><button type="button" class="icon-btn" onclick="this.closest(\'.qroute\').remove()">&#x2715;</button></div>'
+      : '<div style="font-weight:600;margin-bottom:6px">&#9654; '+esc(title)+'</div><input type="hidden" name="route_title[]" value="'+eatt(title)+'">')
+    +'<div class="field"><span class="lbl">Reply to it <span class="text-muted">(optional — sent right away; {{name}} works)</span></span><textarea name="route_reply[]" rows="2" placeholder="e.g. تمام يا {{name}} 👌 الأسعار بتبدأ من …">'+esc(r.reply)+'</textarea></div>'
+    +'<div class="grid3" style="align-items:end">'
+    +'<div class="field"><span class="lbl">Then</span><select name="route_then[]" onchange="this.closest(\'.qroute\').querySelector(\'.rf\').style.display=this.value===\'chat\'?\'block\':\'none\'">'
+      +opt('chat','Carry on: AI conversation')+opt('end','End here (recorded)')+opt('not_interested','End — mark Not interested')+'</select></div>'
+    +'<div class="field rf" style="display:'+(then==='chat'?'block':'none')+'"><span class="lbl">AI focus <span class="text-muted">(optional)</span></span><input type="text" name="route_focus[]" value="'+eatt(r.focus)+'" placeholder="e.g. talk about prices and payment plans first"></div>'
+    +'<div class="field"><span class="lbl">Points</span><input type="number" name="route_points[]" value="'+(parseInt(r.points)||0)+'"></div>'
+    +'</div></div>';
+}
+function addRoute(t){ document.getElementById('routes').insertAdjacentHTML('beforeend', routeRow(t, true)); }
+function renderRoutes(spec){
+  const wrap=document.getElementById('routes-wrap'); if(!wrap) return;
+  const qr=((spec&&spec.buttons)||[]).filter(b=>String(b.type||'').toUpperCase()==='QUICK_REPLY');
+  wrap.style.display=qr.length?'block':'none';
+  document.getElementById('routes').innerHTML=qr.map(b=>routeRow(b.text,false)).join('');
+}
+document.addEventListener('DOMContentLoaded',function(){
+  if(document.getElementById('routes-wrap')) return;               // a template's buttons: drawn by renderTvars
+  const box=document.getElementById('routes'); if(!box) return;
+  ROUTES.forEach(r=>addRoute(r.title));
+});
 function addQ(){ document.getElementById('qs').insertAdjacentHTML('beforeend',
   '<div class="qrow" style="display:flex;gap:8px;margin-bottom:8px"><input type="text" name="question[]" placeholder="e.g. When are you looking to buy?"><button type="button" class="icon-btn" onclick="this.closest(\'.qrow\').remove()">&#x2715;</button></div>'); }
 function addGoal(){ document.getElementById('goals').insertAdjacentHTML('beforeend',
