@@ -22,6 +22,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         json_out(['ok' => false, 'msg' => $res['error']]);
     }
+    /* Another app answering on one of our numbers: stop it there, or let it back (wa_app_mute). */
+    if ($a === 'mute_app' || $a === 'unmute_app') {
+        if (!is_client_admin()) json_out(['ok' => false, 'msg' => 'Only an account admin can change this.']);
+        @set_time_limit(150);
+        require_once __DIR__ . '/../includes/numbers.php';
+        $fresh = db_row("SELECT * FROM clients WHERE id=?", [$cid]) ?: [];
+        $k = (string) ($_POST['number'] ?? ''); $l = wa_lines($fresh)[$k] ?? null;
+        $lc = $l && $l['kind'] === 'cloud' ? wa_line_client($fresh, $k) : null;
+        if (!$lc) json_out(['ok' => false, 'msg' => 'Choose the number.']);
+        $r = wa_app_mute($lc, (string) ($_POST['other_token'] ?? ''), $a === 'unmute_app');
+        $n = $l['phone'] !== '' ? $l['phone'] : $l['label'];
+        $msg = !$r['ok'] ? $r['error'] : ($a === 'mute_app'
+            ? '"' . $r['app'] . '" no longer receives messages for ' . $n . '. Its other numbers are unchanged. Send yourself a test to confirm there is one reply.'
+            : '"' . $r['app'] . '" receives messages for ' . $n . ' again.');
+        activity_result($msg);
+        json_out(['ok' => $r['ok'], 'msg' => $msg]);
+    }
     /* Customers got a reply that is not in the Inbox: who else is connected to each number? */
     if ($a === 'test_others') {
         @set_time_limit(120);
@@ -33,6 +50,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($l['kind'] !== 'cloud' || !($lc = wa_line_client($fresh, (string) $k))) continue;
             $n = $l['label'] . ($l['phone'] !== '' ? ' (' . $l['phone'] . ')' : '');
             $r = wa_other_apps($lc);
+            // Apps silenced on this number from here: still connected to the account, no longer answering on it.
+            $muted = wa_muted_apps(wa_phone_id($lc));
+            foreach ($r['others'] as $i => $x) if (isset($muted[$x['id']])) { unset($r['others'][$i]); $lines[] = '✓ ' . $n . ': "' . ($x['name'] ?: $x['id']) . '" is connected but stopped on this number.'; }
             if (!$r['ok']) { $bad = true; $lines[] = '✕ ' . $n . ': could not check — ' . $r['error']; continue; }
             if ($r['others']) {
                 $found = true;
@@ -42,10 +62,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     : '! ' . $n . ': connected apps: ' . $names . '. Any that is not your Revenect app can reply on its own.';
             }
             if ($r['biz_app']) { $found = true; $lines[] = '! ' . $n . ': also open on the WhatsApp Business app — check its Away message, Greeting message and AI replies (Business tools).'; }
-            if (!$r['others'] && !$r['biz_app']) $lines[] = '✓ ' . $n . ': only Revenect is connected.' . ($r['biz_app'] === null ? ' (Meta did not say whether the WhatsApp Business app is in use.)' : '');
+            if (!$r['others'] && !$r['biz_app'] && !$muted) $lines[] = '✓ ' . $n . ': only Revenect is connected.' . ($r['biz_app'] === null ? ' (Meta did not say whether the WhatsApp Business app is in use.)' : '');
         }
         if (!$lines) json_out(['ok' => false, 'msg' => 'No WhatsApp Business API number to check.']);
-        if ($found) $lines[] = 'To stop the extra replies: switch off the auto-reply in that system, or remove it from the number in Meta Business Settings → Accounts → WhatsApp accounts.';
+        if ($found) $lines[] = 'To stop the extra replies: switch off the auto-reply in that system, or use "Stop another app on one number" below.';
         json_out(['ok' => !$bad, 'level' => $bad ? 'error' : ($found ? 'warn' : 'success'), 'lines' => true, 'msg' => implode("\n", $lines)]);
     }
     if ($a === 'test_ai') {
@@ -395,13 +415,31 @@ $LABEL = [
     <?php if (function_exists('client_has_social') && client_has_social($CLIENT)): ?><button class="btn btn-ghost btn-sm" id="btn-meta">Test Facebook &amp; Instagram</button><?php endif; ?>
   </div>
   <div id="test-out" class="mt10"></div>
+  <?php require_once __DIR__ . '/../includes/numbers.php'; $cloudLines = array_filter(wa_lines($CLIENT), fn($l) => $l['kind'] === 'cloud');
+  if ($cloudLines && is_client_admin()): ?>
+  <details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Stop another app on one number</summary>
+    <p class="text-muted" style="font-size:12.5px;margin:8px 0">When "Who else replies" shows another app answering on a number you use here. Only that number is affected: the app keeps working on its other numbers, and you can let it back any time.</p>
+    <ol style="font-size:12.5px;margin:0 0 12px;padding-inline-start:20px">
+      <li>Open <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener">Graph API Explorer</a> and pick the <strong>other</strong> app under "Meta App".</li>
+      <li>Add the permissions <code>whatsapp_business_management</code> and <code>whatsapp_business_messaging</code>, and press Generate Access Token.</li>
+      <li>Paste it here. It is used once and never stored.</li>
+    </ol>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+      <label class="field" style="margin:0"><span class="lbl">Number</span><select id="mute-n"><?php foreach ($cloudLines as $k => $l): ?><option value="<?= e((string) $k) ?>"><?= e($l['label'] . ($l['phone'] !== '' ? ' (' . $l['phone'] . ')' : '')) ?></option><?php endforeach; ?></select></label>
+      <label class="field" style="margin:0;flex:1 1 220px"><span class="lbl">The other app's access token</span><input type="password" id="mute-t" autocomplete="off"></label>
+      <button class="btn btn-primary btn-sm" type="button" id="btn-mute">Stop it on this number</button>
+      <button class="btn btn-ghost btn-sm" type="button" id="btn-unmute">Let it back</button>
+    </div>
+    <div id="mute-out" class="mt10"></div>
+  </details>
+  <?php endif; ?>
 </div>
 
 <script>
 const CSRF = <?= json_encode(csrf_token()) ?>;
-async function runTest(action, btn){
-  const out=document.getElementById('test-out'); btn.disabled=true; const t=btn.textContent; btn.textContent='Testing…';
-  try{ const fd=new FormData(); fd.append('action',action); fd.append('csrf_token',CSRF);
+async function runTest(action, btn, extra, outId){
+  const out=document.getElementById(outId||'test-out'); btn.disabled=true; const t=btn.textContent; btn.textContent='Testing…';
+  try{ const fd=new FormData(); fd.append('action',action); fd.append('csrf_token',CSRF); Object.entries(extra||{}).forEach(([k,v])=>fd.append(k,v));
     const r=await fetch('',{method:'POST',body:fd}); const d=await r.json();
     out.innerHTML='<div class="alert '+(d.level||(d.ok?'success':'error'))+'"></div>';
     out.firstChild.textContent=(d.lines?'':(d.ok?'✓ ':'✕ '))+(d.msg||''); out.firstChild.style.whiteSpace='pre-line';   // text, never HTML; a list of checks carries its own ✓ / ✕ per line
@@ -409,6 +447,8 @@ async function runTest(action, btn){
   btn.disabled=false; btn.textContent=t;
 }
 document.getElementById('btn-wa').onclick=e=>runTest('test_wa',e.target);
+['mute','unmute'].forEach(a=>{ const b=document.getElementById('btn-'+a); if(b) b.onclick=async()=>{ const t=document.getElementById('mute-t');
+  await runTest(a+'_app', b, {number:document.getElementById('mute-n').value, other_token:t.value}, 'mute-out'); t.value=''; }; });
 document.getElementById('btn-others').onclick=e=>runTest('test_others',e.target);
 document.getElementById('btn-ai').onclick=e=>runTest('test_ai',e.target);
 const bm=document.getElementById('btn-meta'); if(bm) bm.onclick=e=>runTest('test_meta',e.target);

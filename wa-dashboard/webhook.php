@@ -94,6 +94,8 @@ if ($appSecret !== '') {
     $sig = (string) ($_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? '');
     $expected = 'sha256=' . hash_hmac('sha256', $raw, $appSecret);
     if (!$sig || !hash_equals($expected, $sig)) {
+        // Another app's copy of this number's events, sent here to keep that app quiet (webhook_mute.php).
+        if (defined('WEBHOOK_MUTE')) { http_response_code(200); exit('ok'); }
         error_log('webhook: bad signature for client ' . (int) ($sigClient['id'] ?? 0) . ' number ' . $sigPnid);
         // Remember it, so Settings can say "Meta reaches Revenect but the app secret is wrong".
         if ($sigPnid !== '') { try { setting_set('wh_badsig_' . $sigPnid, date('Y-m-d H:i:s')); } catch (Throwable $e) {} }

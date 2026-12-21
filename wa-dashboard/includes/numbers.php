@@ -353,3 +353,55 @@ function wa_other_apps(array $lineClient): array
     }
     return $out;
 }
+
+/** The other apps silenced on a number from here: [app id => name]. */
+function wa_muted_apps(string $pnid): array
+{
+    require_once __DIR__ . '/push.php';
+    return array_filter((array) (json_decode((string) setting_get('wa_muted_' . $pnid), true) ?: []), 'is_string');
+}
+
+/**
+ * Stop (or let back) another Meta app on ONE number, leaving that app's other numbers alone.
+ *
+ * Meta delivers a WhatsApp account's events to every app subscribed to the account, whichever
+ * number they are for. An app can be given a different callback for a single number, though —
+ * so the other app's copy of this number's events is pointed at webhook_mute.php, and its own
+ * system no longer hears about them. Meta takes that instruction only from the app itself, so it
+ * needs an access token made for that app; it is used for this and never stored.
+ * ['ok', 'error', 'app' => name]
+ */
+function wa_app_mute(array $lineClient, string $otherToken, bool $undo = false): array
+{
+    require_once __DIR__ . '/push.php';
+    $fail = fn(string $e) => ['ok' => false, 'error' => $e, 'app' => ''];
+    $pnid = wa_phone_id($lineClient); $own = wa_token($lineClient); $otherToken = trim($otherToken);
+    if ($pnid === '' || $own === '') return $fail('This number has no phone number ID or access token.');
+    if ($otherToken === '') return $fail('Paste an access token made for the other app.');
+    // Without the app secret Revenect cannot tell the two apps' events apart.
+    if (empty($lineClient['app_secret_enc']) && (string) config('app_secret', '') === '') return $fail('Save this number\'s App Secret in Revenect first — it is how the two apps\' messages are told apart.');
+    $url = rtrim(app_base_url(), '/') . '/webhook_mute.php';
+    if (!$undo && !str_starts_with($url, 'https://')) return $fail('Revenect needs an https:// address for this.');
+
+    $me = wa_request('GET', wa_graph_base() . '/app', $own); $ownId = (string) ($me['json']['id'] ?? '');
+    $it = wa_request('GET', wa_graph_base() . '/app', $otherToken); $id = (string) ($it['json']['id'] ?? ''); $name = (string) ($it['json']['name'] ?? '') ?: $id;
+    if ($id === '') return $fail('Meta did not accept that token: ' . ($it['error'] ?: 'HTTP ' . $it['http']));
+    if ($ownId === '') return $fail('Could not confirm which app is Revenect\'s own, so nothing was changed: ' . ($me['error'] ?: 'HTTP ' . $me['http']));
+    if ($id === $ownId) return $fail('That token belongs to "' . $name . '", the app Revenect itself uses — nothing was changed. In Graph API Explorer pick the OTHER app under "Meta App", then generate the token.');
+
+    $ep = wa_graph_base() . '/' . rawurlencode($pnid);
+    $r = wa_request('POST', $ep, $otherToken, ['webhook_configuration' => $undo
+        ? ['override_callback_uri' => '']
+        : ['override_callback_uri' => $url, 'verify_token' => (string) config('webhook_verify_token')]]);
+    if ($r['http'] < 200 || $r['http'] >= 300) return $fail('Meta refused: ' . ($r['error'] ?: 'HTTP ' . $r['http']));
+    // Believe what Meta now has, not only that it said yes.
+    $c = wa_request('GET', $ep . '?fields=webhook_configuration', $otherToken);
+    $now = (string) ($c['json']['webhook_configuration']['phone_number'] ?? '');
+    if (!$undo && $now !== $url) return $fail('Meta accepted the change but does not show it for this number — test it before relying on it.');
+    if ($undo && $now === $url) return $fail('Meta still sends this number\'s events here — try again.');
+
+    $muted = wa_muted_apps($pnid);
+    if ($undo) unset($muted[$id]); else $muted[$id] = $name;
+    setting_set('wa_muted_' . $pnid, json_encode($muted, JSON_UNESCAPED_UNICODE | JSON_FORCE_OBJECT));
+    return ['ok' => true, 'error' => '', 'app' => $name];
+}
