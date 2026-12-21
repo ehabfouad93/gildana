@@ -125,9 +125,19 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
 </div>
 <?php endif; ?>
 
+<?php if (count($templates) > 1): ?>
+<div class="tpl-find" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+  <input type="search" id="tpl-q" placeholder="Search templates — name, words in the message, button…" aria-label="Search templates" style="flex:1;min-width:220px;max-width:480px">
+  <select id="tpl-st" aria-label="Status" style="width:auto">
+    <option value="">All statuses</option>
+    <?php foreach (array_unique(array_map(fn($t) => (string) $t['status'], $templates)) as $st): ?><option value="<?= e($st) ?>"><?= e(ucfirst(strtolower(str_replace('_', ' ', $st)))) ?></option><?php endforeach; ?>
+  </select>
+  <span class="text-muted" id="tpl-count" style="font-size:12.5px"><?= count($templates) ?> templates</span>
+</div>
+<?php endif; ?>
 <div class="card card-flush">
   <div class="table-wrap">
-    <table class="data">
+    <table class="data" id="tpl-table">
       <thead><tr><th>Template</th><th>Language</th><th>Category</th><th>Type</th><th>Status</th><th></th></tr></thead>
       <tbody>
       <?php if (!$templates): ?>
@@ -136,8 +146,12 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
       <?php foreach ($templates as $t):
         $isApproved = $t['status'] === 'APPROVED';
         $stCls = $isApproved ? 'green' : ($t['status'] === 'REJECTED' ? 'red' : 'gold');
+        // What the search looks through: the name, language, category, and every word the customer reads (body, header, footer, buttons, cards).
+        $tc = json_decode((string) $t['components'], true) ?: [];
+        $hay = [(string) $t['wa_name'], (string) $t['language'], (string) $t['category'], (string) ($t['body_text'] ?? '')];
+        array_walk_recursive($tc, function ($v, $k) use (&$hay) { if (is_string($v) && in_array($k, ['text', 'url', 'phone_number'], true)) $hay[] = $v; });
       ?>
-        <tr>
+        <tr data-s="<?= e(mb_strtolower(implode(' ', $hay))) ?>" data-st="<?= e((string) $t['status']) ?>">
           <td><strong><?= e((string) $t['wa_name']) ?></strong></td>
           <td class="text-muted"><?= e((string) $t['language']) ?></td>
           <td class="text-muted"><?= e(ucfirst(strtolower((string) $t['category']))) ?: '—' ?></td>
@@ -159,6 +173,7 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
           </td>
         </tr>
       <?php endforeach; ?>
+      <?php if ($templates): ?><tr id="tpl-none" hidden><td colspan="6"><div class="empty">No template matches — try other words.</div></td></tr><?php endif; ?>
       </tbody>
     </table>
   </div>
@@ -175,6 +190,26 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
 
 <script src="../assets/tpl_preview.js?v=1"></script>
 <script>
+(function(){
+  const q = document.getElementById('tpl-q'), st = document.getElementById('tpl-st');
+  if (!q) return;
+  // Every word must appear (any order, an Arabic "ال" optional); Arabic letter forms folded so أ/ا/إ and ة/ه match.
+  const fold = s => String(s||'').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[\u064B-\u065F\u0640]/g,'');
+  function run(){
+    const words = fold(q.value).split(/\s+/).filter(Boolean), want = st.value; let n = 0;
+    document.querySelectorAll('#tpl-table tbody tr[data-s]').forEach(r => {
+      const hay = fold(r.dataset.s), ok = (!want || r.dataset.st === want) && words.every(w => hay.includes(w) || (w.length > 4 && w.startsWith('ال') && hay.includes(w.slice(2))));   // "الفاوتشر" finds "فاوتشر"
+      r.hidden = !ok; if (ok) n++;
+    });
+    document.getElementById('tpl-none').hidden = n > 0;
+    document.getElementById('tpl-count').textContent = n + ' template' + (n === 1 ? '' : 's');
+    try { sessionStorage.setItem('tplq', JSON.stringify([q.value, st.value])); } catch (e) {}
+  }
+  q.addEventListener('input', run); st.addEventListener('change', run);
+  try { const v = JSON.parse(sessionStorage.getItem('tplq') || 'null'); if (v) { q.value = v[0] || ''; st.value = v[1] || ''; if (q.value || st.value) run(); } } catch (e) {}
+  // "/" jumps to the search box.
+  document.addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); q.focus(); } });
+})();
 function showTemplate(name, comps){
   document.getElementById('tpl-name').textContent = name;
   document.getElementById('tpl-body').innerHTML = tplPreview(comps || []);

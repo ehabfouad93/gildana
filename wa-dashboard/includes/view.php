@@ -823,6 +823,32 @@ function showToast(msg, err){
 /** Small page-title/header block with an optional action button on the right. */
 require_once __DIR__ . '/guide.php';
 
+/**
+ * Pick one or more contacts lists: checkboxes named $name (list_ids[] by default), with a search
+ * box when there are many. $lists rows: id, name, and a count in 'members' or 'n'.
+ */
+function list_picker_html(array $lists, array $picked, string $name = 'list_ids[]', string $id = 'ls-pick'): string
+{
+    $picked = array_map('intval', $picked);
+    $h = '<div class="ls-pick" id="' . e($id) . '">';
+    if (count($lists) > 6) $h .= '<input type="search" class="ls-q" placeholder="Search lists…" aria-label="Search lists" oninput="var q=this.value.trim().toLowerCase();this.parentNode.querySelectorAll(\'.ls-row\').forEach(function(r){r.hidden=q&&r.textContent.toLowerCase().indexOf(q)<0;})">';
+    $h .= '<div class="ls-rows">';
+    foreach ($lists as $l) {
+        $n = (int) ($l['members'] ?? ($l['n'] ?? 0));
+        $h .= '<label class="ls-row"><input type="checkbox" name="' . e($name) . '" value="' . (int) $l['id'] . '"' . (in_array((int) $l['id'], $picked, true) ? ' checked' : '') . '>'
+            . '<span class="ls-n">' . e((string) $l['name']) . '</span><span class="ls-c">' . number_format($n) . ' members</span></label>';
+    }
+    if (!$lists) $h .= '<div class="ls-row text-muted">No lists yet — make one in Contacts.</div>';
+    return $h . '</div></div>';
+}
+
+/** The list ids a form posted (list_ids[] or an older single list_id), as ints. */
+function posted_list_ids(array $in): array
+{
+    $raw = $in['list_ids'] ?? (isset($in['list_id']) ? [$in['list_id']] : []);
+    return array_values(array_unique(array_filter(array_map('intval', (array) $raw))));
+}
+
 function page_head(string $title, string $actionHtml = ''): void
 {
     /* Every page gets its walkthrough here rather than each page remembering to ask for one.

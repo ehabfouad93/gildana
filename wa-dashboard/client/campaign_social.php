@@ -12,17 +12,17 @@ $channels = array_values(array_filter(['messenger', 'instagram'], fn($c) => clie
 $hasMM = client_has_channel($CLIENT, 'social_mm');
 if (!$channels) { http_response_code(403); exit('Messenger and Instagram are not part of your plan.'); }
 $pages = db_all("SELECT * FROM meta_pages WHERE client_id=? ORDER BY name", [$cid]);
-$lists = db_all("SELECT id, name FROM contact_lists WHERE client_id=? ORDER BY name", [$cid]);
+$lists = db_all("SELECT l.id, l.name, (SELECT COUNT(*) FROM contact_list_members m WHERE m.list_id=l.id) n FROM contact_lists l WHERE l.client_id=? ORDER BY l.name", [$cid]);
 
 /* ── AJAX: how many people this audience reaches right now ── */
 if (isset($_GET['count'])) {
     $ch = in_array($_GET['channel'] ?? '', $channels, true) ? (string) $_GET['channel'] : $channels[0];
     $kind = ($_GET['kind'] ?? '') === 'optin' ? 'optin' : 'window24';
-    json_out(['count' => count(social_campaign_audience($CLIENT, $ch, $kind, (string) ($_GET['page'] ?? ''), (int) ($_GET['list'] ?? 0)))]);
+    json_out(['count' => count(social_campaign_audience($CLIENT, $ch, $kind, (string) ($_GET['page'] ?? ''), posted_list_ids($_GET)))]);
 }
 
 $err = '';
-$f = ['name' => '', 'channel' => $channels[0], 'kind' => 'window24', 'page_id' => (string) ($pages[0]['page_id'] ?? ''), 'list_id' => 0,
+$f = ['name' => '', 'channel' => $channels[0], 'kind' => 'window24', 'page_id' => (string) ($pages[0]['page_id'] ?? ''), 'list_ids' => [],
       'text' => '', 'image' => '', 'choices' => ['', '', ''], 'when' => 'now', 'scheduled_at' => ''];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'channel' => in_array($_POST['channel'] ?? '', $channels, true) ? (string) $_POST['channel'] : $channels[0],
         'kind'    => ($_POST['kind'] ?? '') === 'optin' ? 'optin' : 'window24',
         'page_id' => (string) ($_POST['page_id'] ?? ''),
-        'list_id' => (int) ($_POST['list_id'] ?? 0),
+        'list_ids' => posted_list_ids($_POST),
         'text'    => trim((string) ($_POST['text'] ?? '')),
         'image'   => trim((string) ($_POST['image'] ?? '')),
         'choices' => array_map(fn($c) => mb_substr(trim((string) $c), 0, 20), array_slice(array_pad((array) ($_POST['choices'] ?? []), 3, ''), 0, 3)),
@@ -40,7 +40,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'scheduled_at' => trim((string) ($_POST['scheduled_at'] ?? '')),
     ];
     if ($f['kind'] === 'optin' && ($f['channel'] !== 'messenger' || !$hasMM)) $err = 'Offers to people who agreed are a Messenger feature of Marketing Messages.';
-    if ($f['list_id'] && !db_val("SELECT 1 FROM contact_lists WHERE id=? AND client_id=?", [$f['list_id'], $cid])) $f['list_id'] = 0;
+    // Only this account's lists.
+    $f['list_ids'] = $f['list_ids'] ? array_map('intval', array_column(db_all("SELECT id FROM contact_lists WHERE client_id=? AND id IN (" . implode(',', $f['list_ids']) . ")", [$cid]), 'id')) : [];
     if ($f['image'] !== '' && !preg_match('~^https://~i', $f['image'])) $err = 'The picture must be a public https:// link.';
     $sched = null;
     if ($f['when'] === 'later') {
@@ -61,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$audCount = $f['page_id'] !== '' ? count(social_campaign_audience($CLIENT, $f['channel'], $f['kind'], $f['page_id'], (int) $f['list_id'])) : 0;
+$audCount = $f['page_id'] !== '' ? count(social_campaign_audience($CLIENT, $f['channel'], $f['kind'], $f['page_id'], $f['list_ids'])) : 0;
 $optins = $hasMM ? (int) db_val("SELECT COUNT(*) FROM social_optins WHERE client_id=? AND status='active'", [$cid]) : 0;
 
 client_header('New Messenger / Instagram campaign', 'campaigns', $CLIENT);
@@ -88,9 +89,8 @@ page_head('New Messenger / Instagram campaign', '<a class="btn btn-ghost btn-sm"
       <label class="sc-opt" id="sc-opt-optin"><input type="radio" name="kind" value="optin" <?= $f['kind'] === 'optin' ? 'checked' : '' ?>>
         <span><strong>People who agreed to receive offers</strong> <span class="pill gray"><?= $optins ?></span><small>Messenger Marketing Messages. Each person gets at most one per the frequency they chose (daily / weekly / monthly). Ask for it from a Messenger conversation in the Inbox ("Ask to receive offers").</small></span></label>
     <?php endif; ?>
-    <div class="field" style="max-width:320px;margin-top:8px"><span class="lbl">Only people in a list <span class="text-muted">(optional)</span></span>
-      <select name="list_id" id="sc-list"><option value="0">Everyone in the audience</option>
-        <?php foreach ($lists as $l): ?><option value="<?= (int) $l['id'] ?>" <?= (int) $f['list_id'] === (int) $l['id'] ? 'selected' : '' ?>><?= e((string) $l['name']) ?></option><?php endforeach; ?></select></div>
+    <div class="field" style="max-width:520px;margin-top:8px"><span class="lbl">Only people in these lists <span class="text-muted">(optional — none ticked = everyone in the audience)</span></span>
+      <?= list_picker_html($lists, $f['list_ids'], 'list_ids[]', 'sc-list') ?></div>
     <p class="sc-count">Reaches <strong id="sc-n"><?= $audCount ?></strong> <span id="sc-n-l"><?= $audCount === 1 ? 'person' : 'people' ?></span> right now · 1 credit each</p>
   </fieldset>
 
@@ -120,10 +120,11 @@ page_head('New Messenger / Instagram campaign', '<a class="btn btn-ghost btn-sm"
     kind = form.querySelector('input[name=kind]:checked');
     later.style.display = document.getElementById('sc-at').style.display = kind && kind.value === 'optin' ? '' : 'none';
     if (!(kind && kind.value === 'optin')) form.querySelector('input[name=when][value=now]').checked = true;
-    var q = new URLSearchParams({count: 1, channel: ch, kind: kind ? kind.value : 'window24', page: form.page_id.value, list: form.list_id.value});
+    var q = new URLSearchParams({count: 1, channel: ch, kind: kind ? kind.value : 'window24', page: form.page_id.value});
+    form.querySelectorAll('input[name="list_ids[]"]:checked').forEach(function (i) { q.append('list_ids[]', i.value); });
     fetch('campaign_social.php?' + q).then(function (r) { return r.json(); }).then(function (d) { n.textContent = d.count; nl.textContent = d.count === 1 ? 'person' : 'people'; });
   }
-  form.addEventListener('change', function (e) { if (['channel', 'kind', 'page_id', 'list_id'].indexOf(e.target.name) >= 0) sync(); });
+  form.addEventListener('change', function (e) { if (['channel', 'kind', 'page_id', 'list_ids[]'].indexOf(e.target.name) >= 0) sync(); });
   sync();
 })();
 </script>

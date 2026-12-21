@@ -30,12 +30,14 @@ function social_campaign_period_days(?string $freq): int
 
 /**
  * Who a campaign would reach: [['contact_id' => …, 'ext' => …], …].
- * $listId narrows it to a contact list (optional).
+ * $lists narrows it to one or more contact lists (optional; an id or a list of ids).
  */
-function social_campaign_audience(array $client, string $channel, string $kind, string $pageId, int $listId = 0): array
+function social_campaign_audience(array $client, string $channel, string $kind, string $pageId, int|array $lists = 0): array
 {
     $cid = (int) $client['id'];
-    $listJoin = $listId > 0 ? " JOIN contact_list_members lm ON lm.contact_id=c.id AND lm.list_id=" . (int) $listId : '';
+    $ids = array_values(array_unique(array_filter(array_map('intval', (array) $lists))));
+    // On any of the lists — EXISTS, so someone on two lists is still one person.
+    $listJoin = $ids ? " JOIN contacts c_l ON c_l.id=c.id AND EXISTS (SELECT 1 FROM contact_list_members lm WHERE lm.contact_id=c.id AND lm.list_id IN (" . implode(',', $ids) . "))" : '';
     if ($kind === 'optin') {
         if ($channel !== 'messenger' || !client_has_channel($client, 'social_mm')) return [];
         // Active, unexpired tokens whose period has passed since our last send to them.
@@ -66,7 +68,8 @@ function social_campaign_create(array $client, array $in): array
     $cid = (int) $client['id'];
     $page = db_row("SELECT * FROM meta_pages WHERE client_id=? AND page_id=?", [$cid, (string) ($in['page_id'] ?? '')]);
     if (!$page) return [0, 'Choose the Facebook Page to send from.'];
-    $aud = social_campaign_audience($client, (string) $in['channel'], (string) $in['kind'], (string) $page['page_id'], (int) ($in['list_id'] ?? 0));
+    $listIds = array_values(array_filter(array_map('intval', (array) ($in['list_ids'] ?? [$in['list_id'] ?? 0]))));
+    $aud = social_campaign_audience($client, (string) $in['channel'], (string) $in['kind'], (string) $page['page_id'], $listIds);
     if (!$aud) return [0, 'Nobody can be reached with this audience right now.'];
     $status = !empty($in['scheduled_at']) ? 'scheduled' : 'sending';
     $vm = ['header_media' => (string) ($in['image'] ?? ''), 'buttons_social' => array_values(array_slice((array) ($in['choices'] ?? []), 0, 3))];
@@ -75,8 +78,9 @@ function social_campaign_create(array $client, array $in): array
     try {
         $camp = db_insert("INSERT INTO campaigns (client_id,name,channel,audience_kind,page_id,list_id,body_text,variable_map,status,scheduled_at,total_count,created_at,started_at)
                            VALUES (?,?,?,?,?,?,?,?,?,?,?,NOW(),?)",
-                          [$cid, (string) $in['name'], (string) $in['channel'], (string) $in['kind'], (string) $page['page_id'], ((int) ($in['list_id'] ?? 0)) ?: null,
+                          [$cid, (string) $in['name'], (string) $in['channel'], (string) $in['kind'], (string) $page['page_id'], ($listIds[0] ?? 0) ?: null,
                            (string) $in['text'], json_encode($vm, JSON_UNESCAPED_UNICODE), $status, $in['scheduled_at'] ?: null, count($aud), $status === 'sending' ? date('Y-m-d H:i:s') : null]);
+        if (count($listIds) > 1 && db_has_column('campaigns', 'list_ids')) db_run("UPDATE campaigns SET list_ids=? WHERE id=?", [json_encode($listIds), $camp]);
         foreach (array_chunk($aud, 500) as $chunk) {
             $vals = []; $p = [];
             foreach ($chunk as $a) { $vals[] = '(?,?,?,?,NULL,\'queued\',NOW())'; array_push($p, $camp, $cid, $a['contact_id'], $a['ext']); }

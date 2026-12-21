@@ -196,6 +196,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
                         'buttons'      => (array) ($c['buttons'] ?? []),
                     ];
                     $next = $R($out['next'] ?? null);
+                    /* Each quick-reply button (carousel cards' too) with its own exit: q0, q1, … in
+                       wa_template_quick_replies() order. A button left unconnected takes "Other reply". */
+                    $tComp = json_decode((string) db_val("SELECT components FROM templates WHERE id=? AND client_id=?", [$cfg['template_id'], $cid]), true) ?: [];
+                    $routes = [];
+                    foreach (wa_template_quick_replies(wa_template_spec($tComp)) as $qi => $q) {
+                        if (empty($out['q' . $qi])) continue;
+                        $routes[] = ['title' => $q['title'], 'card' => $q['card'], 'card_text' => $q['card_text'], 'next_step_id' => $R($out['q' . $qi])];
+                    }
+                    if ($routes) $cfg['routes'] = $routes;
                     break;
                 case 'question': $cfg = ['body' => (string) ($c['body'] ?? ''), 'save_as' => (string) ($c['save_as'] ?? '')]; $next = $R($out['next'] ?? null); break;
                 case 'ai_chat':
@@ -445,7 +454,15 @@ function automation_graph_for_editor(int $id): array
                     'header_loc'   => (object) ((array) ($c['header_loc'] ?? [])),
                     'vars'         => (object) ((array) ($c['vars'] ?? [])),
                     'buttons'      => (object) ((array) ($c['buttons'] ?? [])),
-                ]; $node['outputs']['next'] = $tid($s['next_step_id']); break;
+                ]; $node['outputs']['next'] = $tid($s['next_step_id']);
+                if (!empty($c['routes'])) {
+                    $tComp = json_decode((string) db_val("SELECT components FROM templates WHERE id=? AND client_id=?", [(int) ($c['template_id'] ?? 0), $cid]), true) ?: [];
+                    foreach (wa_template_quick_replies(wa_template_spec($tComp)) as $qi => $q)
+                        foreach ((array) $c['routes'] as $rt)
+                            if (is_array($rt) && mb_strtolower(trim((string) ($rt['title'] ?? ''))) === mb_strtolower(trim($q['title'])) && (int) ($rt['card'] ?? 0) === $q['card'])
+                                { $node['outputs']['q' . $qi] = $tid($rt['next_step_id'] ?? null); break; }
+                }
+                break;
             case 'question': $node['config'] = ['body' => $c['body'] ?? '', 'save_as' => $c['save_as'] ?? '']; $node['outputs']['next'] = $tid($s['next_step_id']); break;
             case 'ai_chat': $node['config'] = [
                     'knowledge'    => (string) ($c['knowledge'] ?? ''),
@@ -1323,6 +1340,14 @@ function summary(n){
   }
   return '';
 }
+/* Same order as wa_template_quick_replies() in PHP: the message's buttons, then each card's. */
+function tplQuickReplies(sp){
+  if(!sp) return [];
+  const isQR=b=>String(b.type||'').toUpperCase()==='QUICK_REPLY' && String(b.text||'').trim()!=='';
+  const out=(sp.buttons||[]).filter(isQR).map(b=>({title:b.text,card:0}));
+  (sp.cards||[]).forEach(cd=>(cd.buttons||[]).filter(isQR).forEach(b=>out.push({title:b.text,card:(parseInt(cd.index)||0)+1})));
+  return out;
+}
 function outPorts(n){
   if(n.type==='start') return [{key:'next',label:''}];
   if(n.type==='buttons') return (n.config.buttons||[]).map((b,i)=>({key:'b'+i,label:b.title||('Button '+(i+1))})).concat(n.config.send_on?[{key:'unreachable',label:'Not reachable'}]:[]);
@@ -1331,6 +1356,16 @@ function outPorts(n){
   if(n.type==='split') return (n.config.paths||[]).map((p,i)=>({key:'p'+i,label:(p.label||String.fromCharCode(65+i))+' ('+(p.weight||1)+')'}));
   if(n.type==='http') return [{key:'next',label:'OK'},{key:'fail',label:'Failed'}];
   if(n.type==='sms') return [{key:'next',label:''},{key:'unreachable',label:'Not reachable'}];
+  if(n.type==='template'){
+    // Each quick reply (carousel cards' too) gets its own exit; "Other reply" for anything else.
+    const sp=TPL_SPECS[n.config.template_id]; const q=tplQuickReplies(sp);
+    if(q.length){
+      const a=q.map((b,i)=>({key:'q'+i,label:(b.card?'Card '+b.card+' · ':'')+b.title}));
+      a.push({key:'next',label:'Other reply'});
+      if(n.config.send_on) a.push({key:'unreachable',label:'Not reachable'});
+      return a;
+    }
+  }
   if(n.type==='jump') return [];   // a jump hands over and ends this flow
   // A step sending on a named channel: where to go when the person is not reachable there.
   if(SENDING_TYPES.includes(n.type) && n.config && n.config.send_on){
@@ -1946,6 +1981,8 @@ function onTplChange(v){
   // Different template = different parameter shape; clear stale values.
   current.config.header_media=''; current.config.header_vars={}; current.config.header_loc={};
   current.config.vars={}; current.config.buttons={};
+  // Its buttons' exits belonged to the old template.
+  Object.keys(current.outputs||{}).forEach(k=>{ if(/^q\d+$/.test(k)) delete current.outputs[k]; });
   renderTplFields(); renderKeepPanel(false);
 }
 function tplVarRow(i, prefix, label, cur){

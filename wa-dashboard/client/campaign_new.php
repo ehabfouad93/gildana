@@ -105,10 +105,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
     if ($followTrigger === 'button' && !empty($_POST['has_follow'])) {
         $tplRow = db_row("SELECT components FROM templates WHERE id=? AND client_id=?", [(int) ($_POST['template_id'] ?? 0), $cid]);
         $tsp = wa_template_spec($tplRow ? (json_decode((string) $tplRow['components'], true) ?: []) : []);
+        /* A button's key is its text — or "c2|text" for a card's button whose text sits on more
+           than one card, so each card can start its own automation. */
         $names = [];
-        foreach (array_merge($tsp['buttons'], ...array_map(fn($c) => $c['buttons'], $tsp['cards'] ?: [[ 'buttons' => [] ]])) as $b) {
-            if (($b['type'] ?? '') === 'QUICK_REPLY' && ($b['text'] ?? '') !== '') $names[(string) $b['text']] = true;
-        }
+        $qrs = wa_template_quick_replies($tsp);
+        $seen = array_count_values(array_map(fn($q) => $q['title'], $qrs));
+        foreach ($qrs as $q) $names[$q['card'] && $seen[$q['title']] > 1 ? 'c' . $q['card'] . '|' . $q['title'] : $q['title']] = true;
         foreach ((array) ($_POST['follow_btn_flow'] ?? []) as $btn => $fidv) {
             $btn = (string) $btn; $fidv = (int) $fidv;
             if ($fidv <= 0 || !isset($names[$btn])) continue;
@@ -718,14 +720,21 @@ function onFollow(){
     document.getElementById('follow-flow-wrap').style.display = byBtn ? 'none' : '';
     const rows = document.getElementById('follow-btn-rows');
     const sp = (typeof SPECS !== 'undefined' && document.getElementById('template_id')) ? SPECS[document.getElementById('template_id').value] : null;
-    const names = [];
-    if (sp) [...(sp.buttons||[]), ...((sp.cards||[]).flatMap(c => c.buttons||[]))].forEach(b => { if (b.type === 'QUICK_REPLY' && b.text && !names.includes(b.text)) names.push(b.text); });
+    // The same text on several cards → one row per card (key "c2|text"), so each card can start its own automation.
+    const qrs = [];
+    if (sp) {
+      (sp.buttons||[]).forEach(b => { if (b.type === 'QUICK_REPLY' && b.text) qrs.push({t: b.text, c: 0}); });
+      (sp.cards||[]).forEach(cd => (cd.buttons||[]).forEach(b => { if (b.type === 'QUICK_REPLY' && b.text) qrs.push({t: b.text, c: (parseInt(cd.index)||0) + 1}); }));
+    }
+    const cnt = {}; qrs.forEach(q => { cnt[q.t] = (cnt[q.t]||0) + 1; });
+    const names = [], labels = {};
+    qrs.forEach(q => { const k = q.c && cnt[q.t] > 1 ? 'c' + q.c + '|' + q.t : q.t; if (!names.includes(k)) { names.push(k); labels[k] = (q.c && cnt[q.t] > 1 ? 'Card ' + q.c + ' · ' : '') + q.t; } });
     // Keep what was already chosen when the list is redrawn (another trigger and back, another template with the same button).
     const chosen = Object.assign({}, FOLLOW_BTNS);
     rows.querySelectorAll('select').forEach(sl => { chosen[sl.dataset.btn] = sl.value; });
     const flowOpts = document.getElementById('follow_flow_id').innerHTML.replace(/ selected(="[^"]*")?/g, '');
     rows.innerHTML = names.map(n => `<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px;flex-wrap:wrap">
-        <span class="pill blue" style="min-width:90px;text-align:center">${eatt(n)}</span><span class="text-muted">starts</span>
+        <span class="pill blue" style="min-width:90px;text-align:center">${eatt(labels[n])}</span><span class="text-muted">starts</span>
         <select name="follow_btn_flow[${eatt(n)}]" data-btn="${eatt(n)}" style="flex:1;min-width:200px" onchange="flowWarn()"><option value="">— nothing —</option>${flowOpts}</select>
         <button type="button" class="btn btn-ghost btn-sm" onclick="canvasOpen(this.parentElement.querySelector('select'))">Edit</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick="canvasNew(this.parentElement.querySelector('select'), ${JSON.stringify(n).replace(/"/g,'&quot;')})">+ New</button></div>`).join('');

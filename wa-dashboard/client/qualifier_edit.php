@@ -64,7 +64,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
 
     $sourceConfig = json_encode([
         'csv_url'            => trim((string) ($_POST['csv_url'] ?? '')),
-        'list_id'            => (int) db_val("SELECT id FROM contact_lists WHERE id=? AND client_id=?", [(int) ($_POST['list_id'] ?? 0), (int) $CLIENT['id']]) ?: null,
+        // One or more contacts lists — only this account's.
+        'list_ids'           => ($pl = posted_list_ids($_POST)) ? array_map('intval', array_column(db_all("SELECT id FROM contact_lists WHERE client_id=? AND id IN (" . implode(',', $pl) . ")", [(int) $CLIENT['id']]), 'id')) : [],
         'fetch_interval_min' => max(1, (int) ($_POST['fetch_interval_min'] ?? 15)),
         'column_map'         => ['phone' => trim((string) ($_POST['map_phone'] ?? '')), 'name' => trim((string) ($_POST['map_name'] ?? ''))],
         'country'            => preg_replace('/\D+/', '', (string) ($_POST['import_country'] ?? '')),
@@ -200,12 +201,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
         }
         /* A contacts list as the source: its members come in now too (and new members on every fetch). */
         $scl = json_decode($sourceConfig, true) ?: [];
-        if (!empty($scl['list_id'])) {
+        if ($sl = auto_source_list_ids($scl)) {
             $fresh = db_row("SELECT * FROM flows WHERE id=?", [$id]);
-            $l = automation_ingest_list($CLIENT, $fresh, (int) $scl['list_id'], 5000);
+            $l = automation_ingest_list($CLIENT, $fresh, $sl, 5000);
             if ($l['error'] === '' && $l['imported'] && function_exists('trigger_worker')) trigger_worker();
             $msg .= $l['error'] !== '' ? ' ' . $l['error']
-                  : ' From the list "' . $l['name'] . '" — ' . number_format($l['imported']) . ' new'
+                  : ' From ' . (count($sl) > 1 ? 'the lists "' : 'the list "') . $l['name'] . '" — ' . number_format($l['imported']) . ' new'
                     . ($l['skipped'] ? ', ' . number_format($l['skipped']) . ' already in this qualifier' : '')
                     . ($l['invalid'] ? ', ' . number_format($l['invalid']) . ' with no WhatsApp number or opted out' : '') . '.'
                     . ($l['imported'] ? ($fresh['status'] === 'active' ? ' Outreach is sending in the background.' : ' They are messaged once the qualifier is switched on.') : '');
@@ -300,11 +301,9 @@ client_header('Qualifier · ' . $flow['name'], 'qualifier', $CLIENT);
       <div class="field"><span class="lbl">…or upload a file now <span class="text-muted">(.csv or .xlsx)</span></span><input type="file" name="leads_file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div>
     </div>
     <?php $qLists = db_all("SELECT l.id, l.name, (SELECT COUNT(*) FROM contact_list_members m WHERE m.list_id=l.id) n FROM contact_lists l WHERE l.client_id=? ORDER BY l.name", [(int) $CLIENT['id']]); ?>
-    <div class="field" style="max-width:460px"><span class="lbl">…or a contacts list <span class="text-muted">(new members are picked up by themselves)</span></span>
-      <select name="list_id"><option value="">— No list —</option>
-        <?php foreach ($qLists as $ql): ?><option value="<?= (int) $ql['id'] ?>" <?= (int) ($sc['list_id'] ?? 0) === (int) $ql['id'] ? 'selected' : '' ?>><?= e((string) $ql['name']) ?> (<?= number_format((int) $ql['n']) ?>)</option><?php endforeach; ?>
-      </select>
-      <div class="hint">Everyone in the list with a WhatsApp number who hasn't opted out gets the first message — once. <a href="contacts.php">Manage lists in Contacts</a>.</div></div>
+    <div class="field" style="max-width:520px"><span class="lbl">…or contacts lists <span class="text-muted">(one or more — new members are picked up by themselves)</span></span>
+      <?= list_picker_html($qLists, auto_source_list_ids($sc), 'list_ids[]', 'q-lists') ?>
+      <div class="hint">Everyone on the ticked lists with a WhatsApp number who hasn't opted out gets the first message — once. <a href="contacts.php">Manage lists in Contacts</a>.</div></div>
     <div class="grid3">
       <div class="field"><span class="lbl">Phone column</span><input type="text" name="map_phone" value="<?= e((string) ($sc['column_map']['phone'] ?? '')) ?>" placeholder="phone"></div>
       <div class="field"><span class="lbl">Name column</span><input type="text" name="map_name" value="<?= e((string) ($sc['column_map']['name'] ?? '')) ?>" placeholder="name"></div>

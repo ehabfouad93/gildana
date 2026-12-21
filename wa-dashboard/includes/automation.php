@@ -368,6 +368,8 @@ function auto_template_route_apply(array $client, array &$run, array $step, arra
         . ($cardNo ? ' on card ' . $cardNo . (trim((string) ($route['card_text'] ?? '')) !== '' ? ' ("' . mb_substr(trim((string) $route['card_text']), 0, 300) . '")' : '') : '')
         . ' of the first message.' . ($focus !== '' ? ' ' . $focus : '');
 
+    // An automation's template step: this button's own exit on the canvas.
+    if (array_key_exists('next_step_id', $route)) { $next = $route['next_step_id'] ?: null; return ''; }
     if ($then === 'end' || $then === 'not_interested') {
         if ($then === 'not_interested') {
             $run['grade'] = 'not_interested';
@@ -1916,7 +1918,7 @@ function flow_remap_step_config(array $cfg, array $map): array
     foreach (['yes_next', 'no_next', 'fail_next', 'fallback_next'] as $k) {
         if (array_key_exists($k, $cfg)) $cfg[$k] = $to($cfg[$k]);
     }
-    foreach (['buttons', 'branches', 'paths'] as $list) {
+    foreach (['buttons', 'branches', 'paths', 'routes'] as $list) {
         if (!isset($cfg[$list]) || !is_array($cfg[$list])) continue;
         foreach ($cfg[$list] as $i => $row) {
             if (is_array($row) && array_key_exists('next_step_id', $row)) {
@@ -2155,7 +2157,7 @@ function auto_step_targets(array $step): array
 {
     $cfg = auto_cfg($step);
     $out = [(int) ($step['next_step_id'] ?? 0)];
-    foreach (['buttons', 'branches', 'options', 'paths'] as $k) {
+    foreach (['buttons', 'branches', 'options', 'paths', 'routes'] as $k) {
         foreach ((array) ($cfg[$k] ?? []) as $b) {
             if (!is_array($b)) continue;
             foreach (['next', 'next_step_id'] as $nk) {
@@ -2296,7 +2298,8 @@ function automation_campaign_followups(int $cap = 500): int
         // Tapped one of the template's quick-reply buttons (reply_events) — a named one, or any.
         $btn = trim((string) ($camp['follow_button'] ?? ''));
         $tapped = "EXISTS (SELECT 1 FROM reply_events re WHERE re.campaign_message_id = cm.id AND re.kind = 'button'"
-                . ($btn !== '' ? " AND re.body = " . db()->quote($btn) : '') . ")";
+                // A card's own button ("c2|text"): the reply records only its text.
+                . ($btn !== '' ? " AND re.body = " . db()->quote((string) preg_replace('/^c\d+\|/', '', $btn)) : '') . ")";
         $due = match ((string) $camp['follow_trigger']) {
             'button'    => (function_exists('replies_ready') && replies_ready() ? $tapped : '0') . " AND cm.sent_at <= (NOW() - INTERVAL {$delay} MINUTE)",
             'delivered' => "cm.delivered_at IS NOT NULL AND cm.delivered_at <= (NOW() - INTERVAL {$delay} MINUTE)",
@@ -2418,7 +2421,9 @@ function automation_campaign_claim(array $client, array $contact, string $text, 
         if ($map = automation_campaign_buttons($camp)) {
             // An automation for each button: the one for the button they tapped, if it has one.
             $flowId = 0;
-            foreach ($map as $btn => $fidv) if (mb_strtolower(trim($btn)) === $tapped) { $flowId = $fidv; break; }
+            // A card's own button first ("c2|text" — the card is in the tap's payload), then by its text.
+            if (preg_match('/^c\d+\|/', $buttonId)) foreach ($map as $btn => $fidv) if (mb_strtolower(trim($btn)) === mb_strtolower(trim($buttonId))) { $flowId = $fidv; break; }
+            if (!$flowId) foreach ($map as $btn => $fidv) if (mb_strtolower(trim(preg_replace('/^c\d+\|/', '', $btn))) === $tapped) { $flowId = $fidv; break; }
             if (!$flowId) return null;
         } else {
             $want = trim((string) ($camp['follow_button'] ?? ''));
@@ -2892,10 +2897,10 @@ function automation_ingest_flow(array $client, array $flow, int $maxRows = 500):
     /* Leads come from a sheet/link, from a contacts list, or both. The list is read first
        (cheap, local); the sheet after, and their counts add up in one result. */
     $sc     = json_decode((string) $flow['source_config'], true) ?: [];
-    $listId = (int) ($sc['list_id'] ?? 0);
+    $listIds = auto_source_list_ids($sc);
     $res    = automation_ingest_sheet_source($client, $flow, $maxRows);
-    if ($listId <= 0) return $res;
-    $l = automation_ingest_list($client, $flow, $listId, $maxRows);
+    if (!$listIds) return $res;
+    $l = automation_ingest_list($client, $flow, $listIds, $maxRows);
     foreach (['imported', 'skipped', 'invalid', 'rows', 'over'] as $k) $res[$k] = (int) ($res[$k] ?? 0) + (int) ($l[$k] ?? 0);
     $res['list'] = $l;
     if (!empty($res['no_sheet'])) { unset($res['no_sheet']); $res['list_only'] = true; }
@@ -2908,29 +2913,42 @@ function automation_ingest_flow(array $client, array $flow, int $maxRows = 500):
  * out and aren't in it yet. Read again on every fetch, so people added to the list later are
  * picked up by themselves. One person, one run — the same flow:contact key as a sheet import.
  */
-function automation_ingest_list(array $client, array $flow, int $listId, int $maxRows = 500): array
+function automation_ingest_list(array $client, array $flow, int|array $listIds, int $maxRows = 500): array
 {
     $res = ['imported' => 0, 'skipped' => 0, 'invalid' => 0, 'over' => 0, 'rows' => 0, 'error' => '', 'name' => ''];
     $cid = (int) $client['id'];
-    $name = db_val("SELECT name FROM contact_lists WHERE id=? AND client_id=?", [$listId, $cid]);
-    if ($name === null || $name === false) { $res['error'] = 'The contacts list this qualifier reads was deleted — pick another one.'; return $res; }
-    $res['name'] = (string) $name;
-    $res['rows'] = (int) db_val("SELECT COUNT(*) FROM contact_list_members WHERE list_id=?", [$listId]);
+    $want = array_values(array_unique(array_filter(array_map('intval', (array) $listIds))));
+    // Only this account's lists that still exist.
+    $found = $want ? db_all("SELECT id, name FROM contact_lists WHERE client_id=? AND id IN (" . implode(',', $want) . ") ORDER BY name", [$cid]) : [];
+    if (!$found) { $res['error'] = 'The contacts list' . (count($want) > 1 ? 's' : '') . ' this qualifier reads ' . (count($want) > 1 ? 'were' : 'was') . ' deleted — pick another one.'; return $res; }
+    $res['name'] = implode('", "', array_column($found, 'name'));
+    $in = implode(',', array_map('intval', array_column($found, 'id')));
+    // Someone on two of the lists is one lead.
+    $res['rows'] = (int) db_val("SELECT COUNT(DISTINCT contact_id) FROM contact_list_members WHERE list_id IN ($in)");
     // Members not reachable on WhatsApp: no number (email-only) or opted out.
     $res['invalid'] = (int) db_val(
-        "SELECT COUNT(*) FROM contact_list_members lm JOIN contacts c ON c.id=lm.contact_id
-          WHERE lm.list_id=? AND (c.phone_e164='' OR c.opt_in_status='out' OR c.opted_out_at IS NOT NULL)", [$listId]);
+        "SELECT COUNT(DISTINCT c.id) FROM contact_list_members lm JOIN contacts c ON c.id=lm.contact_id
+          WHERE lm.list_id IN ($in) AND (c.phone_e164='' OR c.opt_in_status='out' OR c.opted_out_at IS NOT NULL)");
     $todo = db_all(
-        "SELECT c.* FROM contact_list_members lm JOIN contacts c ON c.id=lm.contact_id
-          WHERE lm.list_id=? AND c.client_id=? AND c.phone_e164<>'' AND c.opt_in_status<>'out' AND c.opted_out_at IS NULL
+        "SELECT c.* FROM contacts c
+          WHERE c.client_id=? AND EXISTS (SELECT 1 FROM contact_list_members lm WHERE lm.contact_id=c.id AND lm.list_id IN ($in))
+            AND c.phone_e164<>'' AND c.opt_in_status<>'out' AND c.opted_out_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM flow_runs r WHERE r.flow_id=? AND r.contact_id=c.id)
-          ORDER BY c.id LIMIT " . ((int) $maxRows + 1), [$listId, $cid, (int) $flow['id']]);
+          ORDER BY c.id LIMIT " . ((int) $maxRows + 1), [$cid, (int) $flow['id']]);
     foreach ($todo as $i => $contact) {
         if ($i >= $maxRows) { $res['over']++; continue; }
         if (automation_enqueue_lead($client, $flow, $contact)) $res['imported']++; else $res['skipped']++;
     }
     $res['skipped'] += max(0, $res['rows'] - $res['invalid'] - count($todo));
     return $res;
+}
+
+/** The contacts lists a qualifier reads: list_ids, or the older single list_id. */
+function auto_source_list_ids(array $sc): array
+{
+    $ids = (array) ($sc['list_ids'] ?? []);
+    if (!$ids && !empty($sc['list_id'])) $ids = [$sc['list_id']];
+    return array_values(array_unique(array_filter(array_map('intval', $ids))));
 }
 
 /** The sheet / link half of a qualifier's sources. */
@@ -3149,7 +3167,7 @@ function automation_send_now_message(array $r): string
     $q = (int) ($r['queued'] ?? 0);
     $l = $r['list'] ?? null;
     if (!empty($r['list_only'])) {
-        return 'List "' . $l['name'] . '": ' . number_format((int) $l['imported']) . ' new' . ((int) $l['skipped'] ? ' · ' . number_format((int) $l['skipped']) . ' already in this qualifier' : '')
+        return (strpos($l['name'], '", "') !== false ? 'Lists "' : 'List "') . $l['name'] . '": ' . number_format((int) $l['imported']) . ' new' . ((int) $l['skipped'] ? ' · ' . number_format((int) $l['skipped']) . ' already in this qualifier' : '')
              . ((int) $l['invalid'] ? ' · ' . number_format((int) $l['invalid']) . ' with no number or opted out' : '')
              . ((int) $r['retried'] ? ' · ' . (int) $r['retried'] . ' retried' : '') . '.'
              . ($q ? ' ' . number_format($q) . ' sending now.' : ' Nothing new to send.');
@@ -3172,7 +3190,7 @@ function automation_ingest_sheets(int $maxRowsPerFlow = 500): int
     $total = 0;
     foreach ($flows as $flow) {
         $sc = json_decode((string) $flow['source_config'], true) ?: [];
-        if (trim((string) ($sc['csv_url'] ?? '')) === '' && trim((string) ($sc['sheet_id'] ?? '')) === '' && empty($sc['list_id'])) continue;
+        if (trim((string) ($sc['csv_url'] ?? '')) === '' && trim((string) ($sc['sheet_id'] ?? '')) === '' && !auto_source_list_ids($sc)) continue;
         $interval = max(1, (int) ($sc['fetch_interval_min'] ?? 15));
         if (!empty($sc['last_fetched_at']) && strtotime((string) $sc['last_fetched_at']) > time() - $interval * 60) continue;
         $client = db_row("SELECT * FROM clients WHERE id=?", [(int) $flow['client_id']]);

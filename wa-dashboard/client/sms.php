@@ -29,8 +29,10 @@ $audience = function (array $in, ?array $files = null) use ($cid, $CLIENT, $crmO
     $src = (string) ($in['src'] ?? 'list');
     $rows = [];
     if ($src === 'list') {
-        foreach (db_all("SELECT c.id FROM contact_list_members m JOIN contacts c ON c.id=m.contact_id JOIN contact_lists l ON l.id=m.list_id
-                          WHERE l.id=? AND l.client_id=? AND c.phone_e164 IS NOT NULL AND c.deleted_at IS NULL", [(int) ($in['list_id'] ?? 0), $cid]) as $r) $rows[] = ['contact_id' => (int) $r['id']];
+        // One or more lists; someone on two of them is sent one SMS.
+        $lids = posted_list_ids($in);
+        if ($lids) foreach (db_all("SELECT DISTINCT c.id FROM contact_list_members m JOIN contacts c ON c.id=m.contact_id JOIN contact_lists l ON l.id=m.list_id
+                          WHERE l.id IN (" . implode(',', $lids) . ") AND l.client_id=? AND c.phone_e164 IS NOT NULL AND c.phone_e164<>'' AND c.deleted_at IS NULL", [$cid]) as $r) $rows[] = ['contact_id' => (int) $r['id']];
     } elseif ($src === 'crm' && $crmOn) {
         [$w, $p] = crm_list_where($cid, crm_list_filters($in));
         foreach (db_all("SELECT c.id FROM contacts c JOIN crm_stages s ON s.id=c.stage_id WHERE $w AND c.phone_e164 IS NOT NULL AND c.deleted_at IS NULL LIMIT 50000", $p) as $r) $rows[] = ['contact_id' => (int) $r['id']];
@@ -125,7 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$rows) $err = 'Nobody to send to — check the audience.';
             else {
                 [$k, $q] = sms_campaign_create($CLIENT, $name, $text, $rows, ['sender' => (string) ($_POST['sender'] ?? ''), 'scheduled_at' => $sched,
-                                                                              'user_id' => (int) ($me['id'] ?? 0) ?: null, 'list_id' => ($_POST['src'] ?? '') === 'list' ? (int) ($_POST['list_id'] ?? 0) : null]);
+                                                                              'user_id' => (int) ($me['id'] ?? 0) ?: null, 'list_id' => ($_POST['src'] ?? '') === 'list' ? ((posted_list_ids($_POST)[0] ?? 0) ?: null) : null]);
                 if (!$k) $err = (string) $q['error'];
                 else {
                     if (!$sched) trigger_worker();
@@ -190,9 +192,8 @@ page_head('SMS');
         <label><input type="radio" name="src" value="<?= $k ?>" <?= $preSrc === $k ? 'checked' : '' ?>> <?= $l ?></label>
       <?php endforeach; ?>
     </div>
-    <div class="sms-pane" data-src="list"><div class="field" style="max-width:420px"><span class="lbl">List</span><select name="list_id">
-      <?php foreach ($lists as $l): ?><option value="<?= (int) $l['id'] ?>" <?= (int) ($_POST['list_id'] ?? 0) === (int) $l['id'] ? 'selected' : '' ?>><?= e($l['name']) ?> (<?= (int) $l['n'] ?>)</option><?php endforeach; ?>
-      <?php if (!$lists): ?><option value="0">No lists yet</option><?php endif; ?></select></div></div>
+    <div class="sms-pane" data-src="list"><div class="field" style="max-width:520px"><span class="lbl">Lists <span class="text-muted">(one or more — someone on two lists gets one SMS)</span></span>
+      <?= list_picker_html($lists, posted_list_ids($_POST ?: $_GET), 'list_ids[]', 'sms-ls') ?></div></div>
     <?php if ($crmOn): ?>
     <div class="sms-pane" data-src="crm">
       <?php if ($crmPre): ?><p class="hint">Using the filters from the leads list: <?= e(implode(' · ', array_map(fn($k, $v) => $k . ' = ' . $v, array_keys($crmPre), $crmPre))) ?>

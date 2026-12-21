@@ -109,8 +109,10 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
       <a href="email_template_edit.php?id=<?= $pickTpl ?>" style="font-size:12px">Edit this template</a></div>
     <div class="field"><span class="lbl">Subject</span><input name="subject" required maxlength="255" value="<?= e((string) ($_POST['subject'] ?? $tplRow['subject'] ?? '')) ?>"></div>
     <div class="field"><span class="lbl">Preview text</span><input name="preheader" maxlength="255" value="<?= e((string) ($_POST['preheader'] ?? $tplRow['preheader'] ?? '')) ?>"></div>
-    <div class="field"><span class="lbl">Send to</span>
-      <div class="ls-pick" id="ls-pick"><div class="ls-rows">
+    <div class="field"><span class="lbl">Send to lists <span class="text-muted">(tick one or more — someone on two lists gets one email)</span></span>
+      <div class="ls-pick" id="ls-pick">
+        <?php if (count($lists) > 6): ?><input type="search" class="ls-q" placeholder="Search lists…" aria-label="Search lists" oninput="var q=this.value.trim().toLowerCase();this.parentNode.querySelectorAll('.ls-row').forEach(function(r){r.hidden=q&&r.textContent.toLowerCase().indexOf(q)<0;})"><?php endif; ?>
+        <div class="ls-rows">
         <?php foreach ($lists as $l): ?>
           <label class="ls-row"><input type="checkbox" name="list_ids[]" value="<?= (int) $l['id'] ?>" <?= in_array((int) $l['id'], $picked, true) ? 'checked' : '' ?>>
             <span class="ls-n"><?= e((string) $l['name']) ?></span><span class="ls-c"><?= number_format((int) $l['members']) ?> members</span></label>

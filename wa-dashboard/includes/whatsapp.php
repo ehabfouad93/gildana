@@ -275,6 +275,21 @@ function wa_template_spec(array $components): array
     return $spec;
 }
 
+/**
+ * A template's quick-reply buttons, in a fixed order: the message's own, then each carousel card's.
+ * [['title','card' (0 = the message, N = card N),'card_text'], …]. Used to give each tap its own path.
+ */
+function wa_template_quick_replies(array $spec): array
+{
+    $out = [];
+    foreach ((array) ($spec['buttons'] ?? []) as $b)
+        if (strtoupper((string) ($b['type'] ?? '')) === 'QUICK_REPLY' && trim((string) $b['text']) !== '') $out[] = ['title' => (string) $b['text'], 'card' => 0, 'card_text' => ''];
+    foreach ((array) ($spec['cards'] ?? []) as $cd) foreach ((array) ($cd['buttons'] ?? []) as $b)
+        if (strtoupper((string) ($b['type'] ?? '')) === 'QUICK_REPLY' && trim((string) $b['text']) !== '')
+            $out[] = ['title' => (string) $b['text'], 'card' => (int) $cd['index'] + 1, 'card_text' => (string) ($cd['text'] ?? '')];
+    return $out;
+}
+
 /** The file to send in a header: Revenect's own copy of the sample (_media), else Meta's sample link. */
 function wa_component_media(array $c): string
 {
