@@ -22,6 +22,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         json_out(['ok' => false, 'msg' => $res['error']]);
     }
+    /* Customers got a reply that is not in the Inbox: who else is connected to each number? */
+    if ($a === 'test_others') {
+        @set_time_limit(120);
+        session_write_close();
+        require_once __DIR__ . '/../includes/numbers.php';
+        $fresh = db_row("SELECT * FROM clients WHERE id=?", [$cid]) ?: [];
+        $lines = []; $found = false; $bad = false;
+        foreach (wa_lines($fresh) as $k => $l) {
+            if ($l['kind'] !== 'cloud' || !($lc = wa_line_client($fresh, (string) $k))) continue;
+            $n = $l['label'] . ($l['phone'] !== '' ? ' (' . $l['phone'] . ')' : '');
+            $r = wa_other_apps($lc);
+            if (!$r['ok']) { $bad = true; $lines[] = '✕ ' . $n . ': could not check — ' . $r['error']; continue; }
+            if ($r['others']) {
+                $found = true;
+                $names = implode(', ', array_map(fn($x) => '"' . ($x['name'] ?: 'unnamed app') . '" (' . $x['id'] . ')', $r['others']));
+                $lines[] = $r['own'] !== ''
+                    ? '! ' . $n . ': other apps also receive its messages and can reply: ' . $names . '. Revenect is "' . $r['own'] . '".'
+                    : '! ' . $n . ': connected apps: ' . $names . '. Any that is not your Revenect app can reply on its own.';
+            }
+            if ($r['biz_app']) { $found = true; $lines[] = '! ' . $n . ': also open on the WhatsApp Business app — check its Away message, Greeting message and AI replies (Business tools).'; }
+            if (!$r['others'] && !$r['biz_app']) $lines[] = '✓ ' . $n . ': only Revenect is connected.' . ($r['biz_app'] === null ? ' (Meta did not say whether the WhatsApp Business app is in use.)' : '');
+        }
+        if (!$lines) json_out(['ok' => false, 'msg' => 'No WhatsApp Business API number to check.']);
+        if ($found) $lines[] = 'To stop the extra replies: switch off the auto-reply in that system, or remove it from the number in Meta Business Settings → Accounts → WhatsApp accounts.';
+        json_out(['ok' => !$bad, 'level' => $bad ? 'error' : ($found ? 'warn' : 'success'), 'lines' => true, 'msg' => implode("\n", $lines)]);
+    }
     if ($a === 'test_ai') {
         $fresh = db_row("SELECT * FROM clients WHERE id=?", [$cid]);
         $res = ai_test_key($fresh ?: []);
@@ -365,6 +391,7 @@ $LABEL = [
   <div style="display:flex;gap:10px;flex-wrap:wrap">
     <button class="btn btn-ghost btn-sm" id="btn-wa">Test WhatsApp connection</button>
     <button class="btn btn-ghost btn-sm" id="btn-ai">Test AI key</button>
+    <button class="btn btn-ghost btn-sm" id="btn-others" title="A customer got a reply that is not in the Inbox? See what else is connected to your number.">Who else replies on my number?</button>
     <?php if (function_exists('client_has_social') && client_has_social($CLIENT)): ?><button class="btn btn-ghost btn-sm" id="btn-meta">Test Facebook &amp; Instagram</button><?php endif; ?>
   </div>
   <div id="test-out" class="mt10"></div>
@@ -382,6 +409,7 @@ async function runTest(action, btn){
   btn.disabled=false; btn.textContent=t;
 }
 document.getElementById('btn-wa').onclick=e=>runTest('test_wa',e.target);
+document.getElementById('btn-others').onclick=e=>runTest('test_others',e.target);
 document.getElementById('btn-ai').onclick=e=>runTest('test_ai',e.target);
 const bm=document.getElementById('btn-meta'); if(bm) bm.onclick=e=>runTest('test_meta',e.target);
 </script>

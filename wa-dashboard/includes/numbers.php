@@ -321,3 +321,35 @@ function wa_line_options(array $client, ?array $user, ?string $kind = null): arr
     }
     return $o;
 }
+
+/**
+ * Who else can answer on this number? Asked of Meta now: the apps subscribed to its WhatsApp
+ * Business Account (each receives every customer message and can reply), and whether the number
+ * is also on the WhatsApp Business app (its away / greeting messages). A reply the customer got
+ * that is not in the Inbox was sent by one of these, not by Revenect.
+ * ['ok' => bool, 'error', 'own' => app name, 'others' => [['id','name']], 'biz_app' => ?bool]
+ */
+function wa_other_apps(array $lineClient): array
+{
+    $out = ['ok' => false, 'error' => '', 'own' => '', 'others' => [], 'biz_app' => null];
+    $token = wa_token($lineClient); $waba = trim((string) ($lineClient['waba_id'] ?? '')); $pnid = wa_phone_id($lineClient);
+    if ($token === '' || $waba === '') { $out['error'] = 'Missing the WhatsApp Business Account ID or access token.'; return $out; }
+    $r = wa_request('GET', wa_graph_base() . '/' . rawurlencode($waba) . '/subscribed_apps', $token);
+    if ($r['http'] < 200 || $r['http'] >= 300) { $out['error'] = 'Meta said: ' . ($r['error'] ?: 'HTTP ' . $r['http']); return $out; }
+    $out['ok'] = true;
+    // The app our token belongs to is Revenect's; every other one is somebody else's.
+    $me = wa_request('GET', wa_graph_base() . '/app', $token);
+    $ownId = (string) ($me['json']['id'] ?? '') ?: trim((string) ($lineClient['app_id'] ?? ''));
+    foreach ((array) ($r['json']['data'] ?? []) as $a) {
+        $d = (array) ($a['whatsapp_business_api_data'] ?? $a);
+        $app = ['id' => (string) ($d['id'] ?? ''), 'name' => (string) ($d['name'] ?? '')];
+        if ($ownId !== '' && $app['id'] === $ownId) $out['own'] = $app['name'] ?: $app['id'];
+        else $out['others'][] = $app;
+    }
+    // Not every number / API version answers this one: unknown stays null.
+    if ($pnid !== '') {
+        $p = wa_request('GET', wa_graph_base() . '/' . rawurlencode($pnid) . '?fields=is_on_biz_app', $token);
+        if ($p['http'] >= 200 && $p['http'] < 300 && isset($p['json']['is_on_biz_app'])) $out['biz_app'] = (bool) $p['json']['is_on_biz_app'];
+    }
+    return $out;
+}
