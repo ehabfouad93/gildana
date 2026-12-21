@@ -137,6 +137,7 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
           </td>
           <td style="text-align: end;white-space:nowrap">
             <a class="btn btn-ghost btn-sm" href="automation_edit.php?id=<?= (int) $f['id'] ?>">Edit</a>
+            <?= activity_button('automation', (int) $f['id']) ?>
             <a class="btn btn-ghost btn-sm" href="automation_report.php?id=<?= (int) $f['id'] ?>">Report</a>
             <form method="post" style="display:inline">
               <?= csrf_field() ?><input type="hidden" name="action" value="duplicate"><input type="hidden" name="id" value="<?= (int) $f['id'] ?>">

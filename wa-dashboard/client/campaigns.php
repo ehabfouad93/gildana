@@ -176,6 +176,7 @@ $pc = fn(int $n, int $of) => $of > 0 ? round(100 * $n / $of) . '%' : '—';
           </td>
           <td style="text-align: end;white-space:nowrap">
             <a class="btn btn-ghost btn-sm" href="<?= ($c['channel'] ?? '') === 'email' ? 'email_report.php' : 'report.php' ?>?id=<?= (int) $c['id'] ?>">Report</a>
+            <?= activity_button('campaign', (int) $c['id']) ?>
             <?php /* Opens the new-campaign form filled in, rather than queueing a send behind
                       a single click — the audience and timing deserve a second look. */ ?>
             <?php if (($c['channel'] ?? 'whatsapp') === 'whatsapp'): ?>

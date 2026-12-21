@@ -166,6 +166,7 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
             <?php if ($canCreate): ?>
               <?php if (!empty($t['meta_id']) && in_array($t['status'], ['APPROVED', 'REJECTED', 'PAUSED'], true)): ?> · <a class="btn-link" href="template_new.php?edit=<?= (int) $t['id'] ?>">Edit</a><?php endif; ?>
               · <a class="btn-link" href="template_new.php?copy=<?= (int) $t['id'] ?>" title="Start a new template from this one">Copy</a>
+              <?php if (($hb = activity_button('template', (int) $t['id'], 'btn-link')) !== ''): ?> · <?= $hb ?><?php endif; ?>
               · <form method="post" style="display:inline" onsubmit="return confirm('Delete <?= e(addslashes((string) $t['wa_name'])) ?> at Meta? Campaigns and automations using it stop sending, and the name cannot be used again for 30 days.')">
                   <?= csrf_field() ?><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= (int) $t['id'] ?>">
                   <button class="btn-link" style="color:var(--danger)">Delete</button></form>

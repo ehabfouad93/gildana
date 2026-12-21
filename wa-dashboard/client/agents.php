@@ -85,6 +85,7 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
           <td><label class="switch"><input type="checkbox" <?= $f['status'] === 'active' ? 'checked' : '' ?> onchange="toggleA(<?= (int) $f['id'] ?>,this)"><span class="slider"></span></label></td>
           <td style="text-align: end;white-space:nowrap">
             <a class="btn btn-ghost btn-sm" href="agent_edit.php?id=<?= (int) $f['id'] ?>">Edit</a>
+            <?= activity_button('agent', (int) $f['id']) ?>
             <a class="btn btn-ghost btn-sm" href="agent_chats.php?flow=<?= (int) $f['id'] ?>">Chats</a>
             <a class="btn btn-ghost btn-sm" href="agent_web.php?flow=<?= (int) $f['id'] ?>" title="Put this agent on your website and landing pages">Website chat</a>
             <form method="post" style="display:inline">

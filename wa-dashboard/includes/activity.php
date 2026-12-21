@@ -263,11 +263,69 @@ function activity_query(?int $clientId, array $f, int $limit = 100, int $offset 
 }
 
 /**
+ * What the account's own records say about one item, for its History: when it was made, last
+ * saved, started and finished, and what it sent day by day. The records keep no "who", but they
+ * cover the time before the log existed — and what the system did by itself since.
+ * [['at' => datetime, 'what' => text, 'result' => text], …] newest first.
+ */
+function activity_record_events(int $clientId, string $type, int $id): array
+{
+    $ev = [];
+    $add = function ($at, string $what, string $result = '') use (&$ev) { if ($at) $ev[] = ['at' => (string) $at, 'what' => $what, 'result' => $result]; };
+    try {
+        if (in_array($type, ['qualifier', 'automation', 'agent'], true)) {
+            $f = db_row("SELECT * FROM flows WHERE id=? AND client_id=?", [$id, $clientId]);
+            if (!$f) return [];
+            $add($f['created_at'], 'Created', preg_match('/\(copy( \d+)?\)\s*$/i', (string) $f['name']) ? 'Made as a copy of another one' : '');
+            if (!empty($f['updated_at']) && $f['updated_at'] !== $f['created_at']) $add($f['updated_at'], 'Last saved', 'Now ' . ($f['status'] === 'active' ? 'switched on' : ($f['status'] === 'paused' ? 'switched off' : (string) $f['status'])));
+            foreach (db_all("SELECT DATE(created_at) d, MIN(created_at) at, COUNT(*) n FROM flow_runs WHERE flow_id=? AND created_at > NOW() - INTERVAL 90 DAY GROUP BY DATE(created_at) ORDER BY d DESC LIMIT 60", [$id]) as $r)
+                $add($r['at'], $type === 'qualifier' ? 'Leads added' : 'Conversations started', number_format((int) $r['n']) . ($type === 'qualifier' ? ' lead' : ' conversation') . ((int) $r['n'] === 1 ? '' : 's') . ' on ' . date('d M', strtotime((string) $r['d'])));
+            foreach (db_all("SELECT DATE(created_at) d, MIN(created_at) at, SUM(status<>'failed') ok, SUM(status='failed') bad FROM flow_messages WHERE flow_id=? AND created_at > NOW() - INTERVAL 90 DAY GROUP BY DATE(created_at) ORDER BY d DESC LIMIT 60", [$id]) as $r)
+                $add($r['at'], 'Messages sent', number_format((int) $r['ok']) . ' sent' . ((int) $r['bad'] ? ', ' . number_format((int) $r['bad']) . ' failed' : '') . ' on ' . date('d M', strtotime((string) $r['d'])));
+        } elseif ($type === 'campaign') {
+            $c = db_row("SELECT c.*, t.wa_name FROM campaigns c LEFT JOIN templates t ON t.id=c.template_id WHERE c.id=? AND c.client_id=?", [$id, $clientId]);
+            if (!$c) return [];
+            $add($c['created_at'], 'Created', number_format((int) $c['total_count']) . ' recipient' . ((int) $c['total_count'] === 1 ? '' : 's') . (!empty($c['wa_name']) ? ' · template ' . $c['wa_name'] : ''));
+            if (!empty($c['scheduled_at'])) $add($c['created_at'], 'Scheduled', 'for ' . date('d M Y, H:i', strtotime((string) $c['scheduled_at'])));
+            $add($c['started_at'], 'Sending started');
+            $add($c['completed_at'], 'Finished', number_format((int) $c['sent_count']) . ' sent · ' . number_format((int) $c['delivered_count']) . ' delivered · ' . number_format((int) $c['read_count']) . ' read · ' . number_format((int) $c['failed_count']) . ' failed');
+            if (in_array((string) $c['status'], ['paused', 'cancelled'], true)) $add($c['completed_at'] ?: $c['started_at'] ?: $c['created_at'], 'Now ' . $c['status']);
+        } elseif ($type === 'template') {
+            $t = db_row("SELECT * FROM templates WHERE id=? AND client_id=?", [$id, $clientId]);
+            if ($t) $add($t['synced_at'], 'Last synced from Meta', 'Status ' . strtolower((string) $t['status']));
+        } elseif ($type === 'list') {
+            $l = db_row("SELECT * FROM contact_lists WHERE id=? AND client_id=?", [$id, $clientId]);
+            if ($l) $add($l['created_at'], 'Created');
+        }
+    } catch (Throwable $e) {}
+    usort($ev, fn($a, $b) => strcmp($b['at'], $a['at']));
+    return $ev;
+}
+
+/** An item's own name, from its table, for the History heading. */
+function activity_item_name(int $clientId, string $type, int $id): string
+{
+    $sql = ['qualifier' => "SELECT name FROM flows WHERE id=? AND client_id=?", 'automation' => "SELECT name FROM flows WHERE id=? AND client_id=?",
+            'agent' => "SELECT name FROM flows WHERE id=? AND client_id=?", 'campaign' => "SELECT name FROM campaigns WHERE id=? AND client_id=?",
+            'template' => "SELECT wa_name FROM templates WHERE id=? AND client_id=?", 'list' => "SELECT name FROM contact_lists WHERE id=? AND client_id=?"][$type] ?? null;
+    if (!$sql) return '';
+    try { return (string) (db_val($sql, [$id, $clientId]) ?: ''); } catch (Throwable $e) { return ''; }
+}
+
+/** The History button for an item's row in its list (account admins only). */
+function activity_button(string $type, int $id, string $cls = 'btn btn-ghost btn-sm'): string
+{
+    if (function_exists('is_client_admin') && !is_client_admin()) return '';
+    return '<a class="' . e($cls) . '" href="activity.php?type=' . e($type) . '&amp;target=' . $id . '" title="Who changed, sent or switched this, and when">History</a>';
+}
+
+/**
  * The page body (filters + table), shared by Settings → Activity log and Admin → Activity.
  * $clientId null: every account, with an account column and filter. $base: link prefix to client pages.
  */
 function activity_render(?int $clientId, string $base = ''): void
 {
+    if (!activity_ready()) { echo '<div class="alert warn">The activity log starts once the latest update is installed (database migration 087).</div>'; return; }
     $f = ['user' => (int) ($_GET['user'] ?? 0), 'area' => trim((string) ($_GET['area'] ?? '')), 'q' => trim((string) ($_GET['q'] ?? '')),
           'from' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['from'] ?? '')) ? (string) $_GET['from'] : '',
           'to' => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['to'] ?? '')) ? (string) $_GET['to'] : '',
@@ -282,7 +340,14 @@ function activity_render(?int $clientId, string $base = ''): void
     sort($areas);
     $clients = $clientId === null ? db_all("SELECT id, name FROM clients ORDER BY name") : [];
     $targetName = '';
-    if ($f['type'] && $f['target']) $targetName = (string) (db_val("SELECT target_name FROM activity_log WHERE target_type=? AND target_id=? AND target_name IS NOT NULL" . ($clientId !== null ? " AND client_id=" . (int) $clientId : '') . " ORDER BY id DESC LIMIT 1", [$f['type'], $f['target']]) ?: ('#' . $f['target']));
+    $recEvents = [];
+    if ($f['type'] && $f['target']) {
+        $recClient = $clientId ?? ($f['client'] ?: (int) db_val("SELECT client_id FROM activity_log WHERE target_type=? AND target_id=? AND client_id IS NOT NULL LIMIT 1", [$f['type'], $f['target']]));
+        $targetName = ($recClient ? activity_item_name((int) $recClient, $f['type'], $f['target']) : '')
+            ?: (string) (db_val("SELECT target_name FROM activity_log WHERE target_type=? AND target_id=? AND target_name IS NOT NULL" . ($clientId !== null ? " AND client_id=" . (int) $clientId : '') . " ORDER BY id DESC LIMIT 1", [$f['type'], $f['target']]) ?: ('#' . $f['target']));
+        if ($recClient) $recEvents = activity_record_events((int) $recClient, $f['type'], $f['target']);
+    }
+    $firstAt = db_val("SELECT MIN(created_at) FROM activity_log" . ($clientId !== null ? " WHERE client_id=" . (int) $clientId : ''));
     $qs = fn(array $o) => '?' . http_build_query(array_filter(array_merge($_GET, $o), fn($v) => $v !== '' && $v !== null && $v !== 0 && $v !== false));
     if (!activity_ready()) { echo '<div class="alert warn">The activity log starts once the latest update is installed (database migration 087).</div>'; return; }
     ?>
@@ -313,7 +378,7 @@ function activity_render(?int $clientId, string $base = ''): void
 <div class="card card-flush"><div class="table-wrap"><table class="data act-t">
   <thead><tr><th>When</th><?php if ($clientId === null): ?><th>Account</th><?php endif; ?><th>Who</th><th>What</th><th>On</th></tr></thead>
   <tbody>
-  <?php if (!$rows): ?><tr><td colspan="<?= $clientId === null ? 5 : 4 ?>"><div class="empty">Nothing recorded<?= array_filter($f) ? ' for these filters' : ' yet — every change made from now on shows here' ?>.</div></td></tr><?php endif; ?>
+  <?php if (!$rows): ?><tr><td colspan="<?= $clientId === null ? 5 : 4 ?>"><div class="empty">No one has changed anything here<?= array_filter($f) ? ' for these filters' : '' ?> since the log started<?= $firstAt ? ' (' . e(date('d M Y, H:i', strtotime((string) $firstAt))) . ')' : ' — every change made from now on shows here' ?>.<?= $recEvents ? ' What the records show is below.' : ' Older activity: open an item\'s History from its list — Lead Qualifier, Campaigns, Automations.' ?></div></td></tr><?php endif; ?>
   <?php foreach ($rows as $r):
     $who = trim((string) ($r['user_name'] ?? '')) ?: (string) ($r['user_email'] ?? '') ?: '—';
     $url = $clientId !== null ? activity_target_url($r, $base) : '';
@@ -339,5 +404,16 @@ function activity_render(?int $clientId, string $base = ''): void
   <span class="text-muted"><?= number_format(($page - 1) * $per + 1) ?>–<?= number_format(min($total, $page * $per)) ?> of <?= number_format($total) ?></span>
   <?php if ($page * $per < $total): ?><a class="btn btn-ghost btn-sm" href="<?= e($qs(['p' => $page + 1])) ?>">Older →</a><?php endif; ?>
 </div>
+<?php endif; ?>
+<?php if ($recEvents): ?>
+<h3 style="margin:22px 0 4px;font-size:15px">From the records</h3>
+<p class="text-muted" style="font-size:12px;margin:0 0 10px">When it was made, saved, started and what it sent — including before the log started. The records do not say who.</p>
+<div class="card card-flush"><div class="table-wrap"><table class="data act-t">
+  <thead><tr><th>When</th><th>What</th></tr></thead><tbody>
+  <?php foreach ($recEvents as $r): ?>
+    <tr><td class="act-time"><?= e(date('d M Y, H:i', strtotime($r['at']))) ?></td>
+        <td><strong><?= e($r['what']) ?></strong><?php if ($r['result'] !== ''): ?><div class="act-r"><?= e($r['result']) ?></div><?php endif; ?></td></tr>
+  <?php endforeach; ?>
+  </tbody></table></div></div>
 <?php endif;
 }

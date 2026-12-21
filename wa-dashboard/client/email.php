@@ -55,7 +55,7 @@ page_head('Email', '<a class="btn btn-ghost btn-sm" href="#" onclick="document.g
         <td class="num"><?= number_format($cl) ?> <small class="text-muted"><?= $pc($cl) ?></small></td>
         <td class="num"><?= (int) $c['failed_count'] ? '<span class="pill red">' . (int) $c['failed_count'] . '</span>' : '0' ?></td>
         <td class="text-muted"><?= e(date('d M, H:i', strtotime((string) ($c['scheduled_at'] && $c['status'] === 'scheduled' ? $c['scheduled_at'] : $c['created_at'])))) ?></td>
-        <td style="text-align:end"><a class="btn btn-ghost btn-sm" href="email_report.php?id=<?= (int) $c['id'] ?>">Report</a></td>
+        <td style="text-align:end;white-space:nowrap"><a class="btn btn-ghost btn-sm" href="email_report.php?id=<?= (int) $c['id'] ?>">Report</a> <?= activity_button('campaign', (int) $c['id']) ?></td>
       </tr>
     <?php endforeach; ?>
     </tbody></table></div>

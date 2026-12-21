@@ -150,8 +150,7 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
         $sc = json_decode((string) $f['source_config'], true) ?: [];
       ?>
         <tr>
-          <td><strong><?= e((string) $f['name']) ?></strong> <?= $f['status'] === 'draft' ? '<span class="pill gray">draft</span>' : '' ?>
-            <?php if (is_client_admin()): ?><div><a href="activity.php?type=qualifier&amp;target=<?= (int) $f['id'] ?>" style="font-size:11.5px;color:var(--muted)">history</a></div><?php endif; ?></td>
+          <td><strong><?= e((string) $f['name']) ?></strong> <?= $f['status'] === 'draft' ? '<span class="pill gray">draft</span>' : '' ?></td>
           <td><?= (!empty($sc['csv_url']) || !empty($sc['sheet_id'])) ? '<span class="pill green">sheet</span> ' : '' ?><?= (!empty($sc['list_id']) || !empty($sc['list_ids'])) ? '<span class="pill green">list</span>' : '' ?><?= (empty($sc['csv_url']) && empty($sc['sheet_id']) && empty($sc['list_id']) && empty($sc['list_ids'])) ? '<span class="pill gray">uploads</span>' : '' ?></td>
           <?php $m_ = $mc[(int) $f['id']] ?? ['sent' => 0, 'read' => 0, 'unread' => 0, 'failed' => 0]; $ll = 'leads.php?flow=' . (int) $f['id'] . '&msg='; ?>
           <td class="num"><a href="leads.php?flow=<?= (int) $f['id'] ?>"><?= (int) $f['leads'] ?></a></td>
@@ -176,6 +175,7 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
             <a class="btn btn-ghost btn-sm" href="qualifier_edit.php?id=<?= (int) $f['id'] ?>">Edit</a>
             <a class="btn btn-ghost btn-sm" href="qualifier_report.php?id=<?= (int) $f['id'] ?>" title="How far leads got, where they stopped and what they answered">Report</a>
             <a class="btn btn-ghost btn-sm" href="leads.php?flow=<?= (int) $f['id'] ?>">Leads</a>
+            <?= activity_button('qualifier', (int) $f['id']) ?>
             <form method="post" style="display:inline">
               <?= csrf_field() ?><input type="hidden" name="action" value="duplicate"><input type="hidden" name="id" value="<?= (int) $f['id'] ?>">
               <button class="btn btn-ghost btn-sm" title="Make a copy of this qualifier">Duplicate</button>

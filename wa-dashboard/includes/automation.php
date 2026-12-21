@@ -2427,10 +2427,19 @@ function automation_campaign_claim(array $client, array $contact, string $text, 
         $tapped = mb_strtolower(trim((string) $ev['body']));
         if ($map = automation_campaign_buttons($camp)) {
             // An automation for each button: the one for the button they tapped, if it has one.
-            $flowId = 0;
+            $flowId = 0; $how = '';
             // A card's own button first ("c2|text" — the card is in the tap's payload), then by its text.
-            if (preg_match('/^c\d+\|/', $buttonId)) foreach ($map as $btn => $fidv) if (mb_strtolower(trim($btn)) === mb_strtolower(trim($buttonId))) { $flowId = $fidv; break; }
-            if (!$flowId) foreach ($map as $btn => $fidv) if (mb_strtolower(trim(preg_replace('/^c\d+\|/', '', $btn))) === $tapped) { $flowId = $fidv; break; }
+            if (preg_match('/^c(\d+)\|/', $buttonId, $cardM)) foreach ($map as $btn => $fidv) if (mb_strtolower(trim($btn)) === mb_strtolower(trim($buttonId))) { $flowId = $fidv; $how = 'card ' . $cardM[1]; break; }
+            if (!$flowId) {
+                $byText = [];
+                foreach ($map as $btn => $fidv) if (mb_strtolower(trim(preg_replace('/^c\d+\|/', '', $btn))) === $tapped) $byText[$btn] = $fidv;
+                if ($byText) {
+                    $flowId = reset($byText);
+                    /* The same text on several cards, and the tap does not say which: a message sent
+                       before taps carried their card. Say so in the log instead of guessing quietly. */
+                    $how = count(array_unique($byText)) > 1 ? 'card unknown — sent before the update, so card 1\'s automation was used' : '';
+                }
+            }
             if (!$flowId) return null;
         } else {
             $want = trim((string) ($camp['follow_button'] ?? ''));
@@ -2475,7 +2484,7 @@ function automation_campaign_claim(array $client, array $contact, string $text, 
         db_run("UPDATE flow_runs SET enrol_key=? WHERE flow_id=? AND contact_id=? AND enrol_key IS NULL ORDER BY id DESC LIMIT 1",
                ['camp:' . (int) $camp['id'] . ':' . (int) $contact['id'], (int) $flow['id'], (int) $contact['id']]);
     } catch (Throwable $e) {}
-    return 'started|campaign: ' . (string) $flow['name'];
+    return 'started|campaign: ' . (string) $flow['name'] . (!empty($how) ? ' (' . $how . ')' : '');
 }
 
 /**
