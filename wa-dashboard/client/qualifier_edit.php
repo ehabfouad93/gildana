@@ -304,6 +304,12 @@ client_header('Qualifier · ' . $flow['name'], 'qualifier', $CLIENT);
     <?php $qLists = db_all("SELECT l.id, l.name, (SELECT COUNT(*) FROM contact_list_members m WHERE m.list_id=l.id) n FROM contact_lists l WHERE l.client_id=? ORDER BY l.name", [(int) $CLIENT['id']]); ?>
     <div class="field" style="max-width:520px"><span class="lbl">…or contacts lists <span class="text-muted">(one or more — new members are picked up by themselves)</span></span>
       <?= list_picker_html($qLists, auto_source_list_ids($sc), 'list_ids[]', 'q-lists') ?>
+      <?php $qSel = auto_source_list_ids($sc); $qGone = array_diff($qSel, array_map('intval', array_column($qLists, 'id')));
+      if ($qGone): ?><div class="alert warn" style="font-size:12.5px;margin-top:8px"><?= count($qGone) ?> list<?= count($qGone) === 1 ? '' : 's' ?> this qualifier used <?= count($qGone) === 1 ? 'was' : 'were' ?> deleted. Leads already brought in are kept; pick another list for new ones.</div><?php endif; ?>
+      <?php if (!$qSel && trim((string) ($sc['csv_url'] ?? '')) === '' && empty($sc['sheet_id']) && ($qGuess = auto_guess_lists($id, $cid))): ?>
+        <div class="alert info" style="font-size:12.5px;margin-top:8px">No list is saved here now, but its leads are in: <?php foreach ($qGuess as $gi => $g) echo ($gi ? ', ' : '') . '<strong>' . e($g['name']) . '</strong> (' . number_format($g['n']) . ' of ' . number_format($g['total']) . ')'; ?>.
+          Leads already brought in continue as normal. Tick the list only if you want its new members added and messaged too.</div>
+      <?php endif; ?>
       <div class="hint">Everyone on the ticked lists with a WhatsApp number who hasn't opted out gets the first message — once. <a href="contacts.php">Manage lists in Contacts</a>.</div></div>
     <div class="grid3">
       <div class="field"><span class="lbl">Phone column</span><input type="text" name="map_phone" value="<?= e((string) ($sc['column_map']['phone'] ?? '')) ?>" placeholder="phone"></div>

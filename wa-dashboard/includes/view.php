@@ -833,6 +833,10 @@ require_once __DIR__ . '/guide.php';
 function list_picker_html(array $lists, array $picked, string $name = 'list_ids[]', string $id = 'ls-pick'): string
 {
     $picked = array_map('intval', $picked);
+    // Ticked ones first: the box scrolls, and one further down looked as if nothing was selected.
+    $on = array_filter($lists, fn($l) => in_array((int) $l['id'], $picked, true));
+    $lists = array_merge(array_values($on), array_values(array_filter($lists, fn($l) => !in_array((int) $l['id'], $picked, true))));
+    $sum = fn(array $names) => $names ? 'Selected: ' . implode(', ', $names) : 'No list selected';
     $h = '<div class="ls-pick" id="' . e($id) . '">';
     if (count($lists) > 6) $h .= '<input type="search" class="ls-q" placeholder="Search lists…" aria-label="Search lists" oninput="var q=this.value.trim().toLowerCase();this.parentNode.querySelectorAll(\'.ls-row\').forEach(function(r){r.hidden=q&&r.textContent.toLowerCase().indexOf(q)<0;})">';
     $h .= '<div class="ls-rows">';
@@ -842,7 +846,9 @@ function list_picker_html(array $lists, array $picked, string $name = 'list_ids[
             . '<span class="ls-n">' . e((string) $l['name']) . '</span><span class="ls-c">' . number_format($n) . ' members</span></label>';
     }
     if (!$lists) $h .= '<div class="ls-row text-muted">No lists yet — make one in Contacts.</div>';
-    return $h . '</div></div>';
+    return $h . '</div></div><div class="hint ls-sum" id="' . e($id) . '-sum" style="font-weight:600">' . e($sum(array_column($on, 'name'))) . '</div>'
+        . '<script>(function(){var b=document.getElementById(' . json_encode($id) . '),s=document.getElementById(' . json_encode($id . '-sum') . ');b.addEventListener("change",function(){'
+        . 'var n=[].map.call(b.querySelectorAll("input:checked"),function(i){return i.parentNode.querySelector(".ls-n").textContent});s.textContent=n.length?"Selected: "+n.join(", "):"No list selected";});})();</script>';
 }
 
 /** The list ids a form posted (list_ids[] or an older single list_id), as ints. */

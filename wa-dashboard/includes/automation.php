@@ -3003,6 +3003,29 @@ function automation_ingest_list(array $client, array $flow, int|array $listIds, 
     return $res;
 }
 
+/**
+ * Note when a source was last read — that one key only. Writing the whole settings back here
+ * undid whatever was saved while the sheet was being fetched (a list just ticked, for one).
+ */
+function auto_source_fetched(int $flowId, string $at): void
+{
+    db_run("UPDATE flows SET source_config=JSON_SET(COALESCE(NULLIF(source_config,''),'{}'), '$.last_fetched_at', ?) WHERE id=?", [$at, $flowId]);
+}
+
+/**
+ * Where a qualifier's leads seem to have come from when no source is selected: the contacts lists
+ * that hold (nearly) all of them. [['name','n','total'], …], best first.
+ */
+function auto_guess_lists(int $flowId, int $clientId): array
+{
+    $total = (int) db_val("SELECT COUNT(DISTINCT contact_id) FROM flow_runs WHERE flow_id=?", [$flowId]);
+    if ($total < 1) return [];
+    return array_map(fn($r) => ['name' => (string) $r['name'], 'n' => (int) $r['n'], 'total' => $total],
+        db_all("SELECT l.name, COUNT(DISTINCT m.contact_id) n FROM contact_lists l JOIN contact_list_members m ON m.list_id=l.id
+                  JOIN flow_runs r ON r.contact_id=m.contact_id AND r.flow_id=?
+                 WHERE l.client_id=? GROUP BY l.id, l.name HAVING n >= ? ORDER BY n DESC, l.name LIMIT 3", [$flowId, $clientId, (int) ceil($total * 0.8)]));
+}
+
 /** The contacts lists a qualifier reads: list_ids, or the older single list_id. */
 function auto_source_list_ids(array $sc): array
 {
@@ -3031,7 +3054,7 @@ function automation_ingest_sheet_source(array $client, array $flow, int $maxRows
         }
         $data = google_sheet_rows($client, $sheetId, (string) ($sc['sheet_tab'] ?? ''), $maxRows + 1);
         $sc['last_fetched_at'] = date('Y-m-d H:i:s');
-        db_run("UPDATE flows SET source_config=? WHERE id=?", [json_encode($sc, JSON_UNESCAPED_UNICODE), (int) $flow['id']]);
+        auto_source_fetched((int) $flow['id'], (string) $sc['last_fetched_at']);
         if (empty($data['ok'])) { $res['error'] = $data['error'] ?: 'Could not read the sheet.'; return $res; }
 
         // Reuse the CSV importer wholesale rather than duplicating the phone normalisation,
@@ -3050,7 +3073,7 @@ function automation_ingest_sheet_source(array $client, array $flow, int $maxRows
     require_once __DIR__ . '/sheets_io.php';
     $got = sheet_fetch_link($url);
     $sc['last_fetched_at'] = date('Y-m-d H:i:s');
-    db_run("UPDATE flows SET source_config=? WHERE id=?", [json_encode($sc, JSON_UNESCAPED_UNICODE), (int) $flow['id']]);
+    auto_source_fetched((int) $flow['id'], (string) $sc['last_fetched_at']);
     if (!$got['ok']) { $res['error'] = $got['error']; return $res; }
     $conv = sheet_to_csv($got['bytes'], parse_url($url, PHP_URL_PATH) ?: '');
     if (!$conv['ok']) { $res['error'] = $conv['error']; return $res; }
