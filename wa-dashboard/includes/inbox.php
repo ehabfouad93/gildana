@@ -622,7 +622,7 @@ function inbox_message_origin(int $clientId, array $m): ?array
     static $cache = [];
     $src = (string) ($m['source'] ?? '');
     $ref = (int) ($m['source_ref_id'] ?? 0);
-    $key = $src . ':' . $ref . ':' . (int) ($m['sent_by_user_id'] ?? 0);
+    $key = $src . ':' . $ref . ':' . (int) ($m['sent_by_user_id'] ?? 0) . ':' . (string) ($m['wa_message_id'] ?? '');
     if (array_key_exists($key, $cache)) return $cache[$key];
     $o = null;
     try {
@@ -637,6 +637,14 @@ function inbox_message_origin(int $clientId, array $m): ?array
                 // A campaign's follow-up automation says so.
                 if (preg_match('/^camp:(\d+):/', (string) ($f['enrol_key'] ?? ''), $cm)
                     && ($cn = db_val("SELECT name FROM campaigns WHERE id=? AND client_id=?", [(int) $cm[1], $clientId]))) $o['name'] .= ' (after campaign "' . $cn . '")';
+                // Which step of it sent this message: its place in the automation and its kind.
+                if (!empty($m['wa_message_id']) && ($sid = (int) db_val("SELECT step_id FROM flow_messages WHERE wa_message_id=? AND run_id=? LIMIT 1", [(string) $m['wa_message_id'], $ref]))) {
+                    $st = db_row("SELECT id, type, sort FROM flow_steps WHERE id=?", [$sid]);
+                    if ($st) {
+                        $n = 1 + (int) db_val("SELECT COUNT(*) FROM flow_steps WHERE flow_id=? AND (sort < ? OR (sort = ? AND id < ?))", [(int) $f['id'], (int) $st['sort'], (int) $st['sort'], $sid]);
+                        $o['name'] .= ' · step ' . $n . ' (' . str_replace('_', ' ', (string) $st['type']) . ')';
+                    }
+                }
             }
         } elseif ($src === 'campaign' && $ref > 0) {
             $c = db_row("SELECT c.id, c.name FROM campaign_messages cm JOIN campaigns c ON c.id=cm.campaign_id WHERE cm.id=? AND c.client_id=?", [$ref, $clientId]);
