@@ -313,9 +313,18 @@ function auto_chat_turn(array $client, array &$run, array $step, array $contact,
 function auto_template_route(array $routes, string $text, string $buttonId = ''): ?array
 {
     $norm = fn($s) => mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $s)));
-    $t = $norm($text !== '' ? $text : $buttonId);
+    // A carousel card's button says which card it sits on ("c2|Title", see wa_build_components).
+    $card = preg_match('/^c(\d+)\|(.*)$/su', $buttonId, $cm) ? (int) $cm[1] : 0;
+    $t = $norm($text !== '' ? $text : ($card ? $cm[2] : $buttonId));
     if ($t === '') return null;
-    foreach ($routes as $r) if (is_array($r) && $norm($r['title'] ?? '') !== '' && $norm($r['title']) === $t) return $r;
+    $any = null;
+    foreach ($routes as $r) {
+        if (!is_array($r) || $norm($r['title'] ?? '') === '' || $norm($r['title']) !== $t) continue;
+        $rc = (int) ($r['card'] ?? 0);
+        if ($card && $rc === $card) return $r;          // this card's own button
+        if (!$rc || !$card) $any ??= $r;                 // a button not tied to a card
+    }
+    if ($any) return $any;
     // "2", "2.", "2) …" → the second choice; Arabic-Indic digits too.
     $d = strtr($t, ['٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9']);
     if (preg_match('/^([1-9])(?:\s*[.)\-:]|\s*$)/u', $d, $m)) {
@@ -353,7 +362,11 @@ function auto_template_route_apply(array $client, array &$run, array $step, arra
         }
     }
     $focus = trim((string) ($route['focus'] ?? ''));
-    $ctx['focus'] = 'The customer chose "' . $title . '" on the first message.' . ($focus !== '' ? ' ' . $focus : '');
+    $cardNo = (int) ($route['card'] ?? 0);
+    if ($cardNo) { $ctx['fields']['first_card'] = (string) $cardNo; auto_set_contact_attr($contact, 'first_card', (string) $cardNo); }
+    $ctx['focus'] = 'The customer chose "' . $title . '"'
+        . ($cardNo ? ' on card ' . $cardNo . (trim((string) ($route['card_text'] ?? '')) !== '' ? ' ("' . mb_substr(trim((string) $route['card_text']), 0, 300) . '")' : '') : '')
+        . ' of the first message.' . ($focus !== '' ? ' ' . $focus : '');
 
     if ($then === 'end' || $then === 'not_interested') {
         if ($then === 'not_interested') {

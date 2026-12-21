@@ -87,7 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
             $rt = trim((string) $rt);
             if ($rt === '') continue;
             $then = (string) ($_POST['route_then'][$ri] ?? 'chat');
-            $routes[] = ['title' => mb_substr($rt, 0, 60), 'reply' => trim((string) ($_POST['route_reply'][$ri] ?? '')),
+            $routes[] = ['title' => mb_substr($rt, 0, 60), 'card' => max(0, (int) ($_POST['route_card'][$ri] ?? 0)), 'reply' => trim((string) ($_POST['route_reply'][$ri] ?? '')),
                          'then' => in_array($then, ['chat', 'end', 'not_interested'], true) ? $then : 'chat',
                          'focus' => trim((string) ($_POST['route_focus'][$ri] ?? '')), 'points' => (int) ($_POST['route_points'][$ri] ?? 0)];
         }
@@ -136,8 +136,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save'
             }
             if ($btn) $tcfg['buttons'] = $btn;
             // Only the template's own quick-reply buttons can be tapped.
-            $qr = array_map(fn($b) => mb_strtolower(trim((string) $b['text'])), array_filter((array) $tspec['buttons'], fn($b) => strtoupper((string) ($b['type'] ?? '')) === 'QUICK_REPLY'));
-            $routes = array_values(array_filter($routes, fn($r) => in_array(mb_strtolower($r['title']), $qr, true)));
+            $qr = [];   // "card|title" → the card's text (card 0 = the message's own buttons)
+            foreach ((array) $tspec['buttons'] as $b) if (strtoupper((string) ($b['type'] ?? '')) === 'QUICK_REPLY') $qr['0|' . mb_strtolower(trim((string) $b['text']))] = '';
+            foreach ((array) ($tspec['cards'] ?? []) as $cd) foreach ((array) $cd['buttons'] as $b)
+                if (strtoupper((string) ($b['type'] ?? '')) === 'QUICK_REPLY') $qr[((int) $cd['index'] + 1) . '|' . mb_strtolower(trim((string) $b['text']))] = (string) ($cd['text'] ?? '');
+            $routes = array_values(array_filter(array_map(function ($r) use ($qr) {
+                $k = (int) $r['card'] . '|' . mb_strtolower($r['title']);
+                if (!array_key_exists($k, $qr)) return null;
+                if ($r['card']) $r['card_text'] = $qr[$k]; else unset($r['card']);
+                return $r;
+            }, $routes)));
             if ($routes) $tcfg['routes'] = $routes;
             $chain[] = ['type' => 'template', 'config' => $tcfg];
         }
@@ -508,14 +516,16 @@ function renderTvars(){
 document.addEventListener('DOMContentLoaded',renderTvars);
 /* The first message's buttons → their own conversation. */
 const ROUTES = (OUTCFG.routes||[]);
-function savedRoute(title){ const t=String(title||'').trim().toLowerCase(); return ROUTES.find(r=>String(r.title||'').trim().toLowerCase()===t)||{}; }
-function routeRow(title, editable){
-  const r=savedRoute(title); const then=r.then||'chat'; const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function savedRoute(title, card){ const t=String(title||'').trim().toLowerCase(); card=card||0; return ROUTES.find(r=>String(r.title||'').trim().toLowerCase()===t && (parseInt(r.card)||0)===card)||{}; }
+function routeRow(title, editable, card, cardText){
+  card=card||0; const r=savedRoute(title, card); const then=r.then||'chat'; const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
   const opt=(v,l)=>'<option value="'+v+'"'+(then===v?' selected':'')+'>'+l+'</option>';
   return '<div class="qroute" style="border:1px solid var(--border,#e3e3e3);border-radius:8px;padding:10px;margin-bottom:8px">'
     +(editable
       ? '<div style="display:flex;gap:8px;margin-bottom:6px"><input type="text" name="route_title[]" value="'+eatt(title)+'" maxlength="60" placeholder="Choice, e.g. أسعار الوحدات"><button type="button" class="icon-btn" onclick="this.closest(\'.qroute\').remove()">&#x2715;</button></div>'
-      : '<div style="font-weight:600;margin-bottom:6px">&#9654; '+esc(title)+'</div><input type="hidden" name="route_title[]" value="'+eatt(title)+'">')
+      : '<div style="font-weight:600;margin-bottom:6px">'+(card?'<span class="pill gray" style="margin-inline-end:6px">Card '+card+'</span>':'')+'&#9654; '+esc(title)
+        +(cardText?'<div class="text-muted" style="font-weight:400;font-size:12px;margin-top:2px">'+esc(String(cardText).slice(0,90))+'</div>':'')+'</div><input type="hidden" name="route_title[]" value="'+eatt(title)+'">')
+    +'<input type="hidden" name="route_card[]" value="'+card+'">'
     +'<div class="field"><span class="lbl">Reply to it <span class="text-muted">(optional — sent right away; {{name}} works)</span></span><textarea name="route_reply[]" rows="2" placeholder="e.g. تمام يا {{name}} 👌 الأسعار بتبدأ من …">'+esc(r.reply)+'</textarea></div>'
     +'<div class="grid3" style="align-items:end">'
     +'<div class="field"><span class="lbl">Then</span><select name="route_then[]" onchange="this.closest(\'.qroute\').querySelector(\'.rf\').style.display=this.value===\'chat\'?\'block\':\'none\'">'
@@ -527,9 +537,12 @@ function routeRow(title, editable){
 function addRoute(t){ document.getElementById('routes').insertAdjacentHTML('beforeend', routeRow(t, true)); }
 function renderRoutes(spec){
   const wrap=document.getElementById('routes-wrap'); if(!wrap) return;
-  const qr=((spec&&spec.buttons)||[]).filter(b=>String(b.type||'').toUpperCase()==='QUICK_REPLY');
-  wrap.style.display=qr.length?'block':'none';
-  document.getElementById('routes').innerHTML=qr.map(b=>routeRow(b.text,false)).join('');
+  const isQR=b=>String(b.type||'').toUpperCase()==='QUICK_REPLY';
+  let h=((spec&&spec.buttons)||[]).filter(isQR).map(b=>routeRow(b.text,false));
+  // A carousel: every card's quick replies, each with its own conversation.
+  ((spec&&spec.cards)||[]).forEach(cd=>(cd.buttons||[]).filter(isQR).forEach(b=>h.push(routeRow(b.text,false,(parseInt(cd.index)||0)+1,cd.text))));
+  wrap.style.display=h.length?'block':'none';
+  document.getElementById('routes').innerHTML=h.join('');
 }
 document.addEventListener('DOMContentLoaded',function(){
   if(document.getElementById('routes-wrap')) return;               // a template's buttons: drawn by renderTvars

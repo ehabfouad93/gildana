@@ -743,7 +743,8 @@ function wa_build_components(array $tplComponents, array $cfg, array $contact, a
                 $idx = (int) $b['index'];
                 if ($b['type'] === 'QUICK_REPLY') {
                     $cc[] = ['type' => 'button', 'sub_type' => 'quick_reply', 'index' => (string) $idx,
-                             'parameters' => [['type' => 'payload', 'payload' => mb_substr($b['text'] ?: 'card' . ($ci + 1), 0, 128)]]];
+                             // "c2|Title": which card was tapped — the same button text often sits on every card.
+                             'parameters' => [['type' => 'payload', 'payload' => mb_substr('c' . ($ci + 1) . '|' . ($b['text'] ?: 'card' . ($ci + 1)), 0, 128)]]];
                 } elseif ($b['type'] === 'URL' && $b['dynamic']) {
                     $val = trim((string) (((array) ($over['buttons'] ?? []))[(string) $idx] ?? '')) ?: ($b['example'] ?: '-');
                     $cc[] = ['type' => 'button', 'sub_type' => 'url', 'index' => (string) $idx, 'parameters' => [['type' => 'text', 'text' => $val]]];
