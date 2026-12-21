@@ -37,10 +37,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (attempt_login($email, $pass)) {
         login_clear($ip, $key);
         $u = current_user();
+        require_once __DIR__ . '/includes/activity.php';
+        activity_log('login.php', 'signed_in', ['client_id' => $u['client_id'] ?? null]);
         redirect($u['role'] === 'admin' ? 'admin/index.php' : 'client/index.php');
     } else {
         login_record_fail($ip, $key);
         $error = 'Wrong email or password.';
+        // A failed sign-in, on the account the email belongs to (the password is never recorded).
+        require_once __DIR__ . '/includes/activity.php';
+        $fu = db_row("SELECT id, client_id FROM users WHERE email=?", [$key]);
+        activity_write(['page' => 'login.php', 'action' => 'wrong_password', 'client_id' => $fu['client_id'] ?? null, 'user_id' => $fu['id'] ?? null,
+                        'user_email' => mb_substr($key, 0, 190), 'ok' => false, 'result' => $fu ? 'Wrong password' : 'No user with this email']);
     }
 }
 

@@ -269,6 +269,7 @@ client_header('Qualifier · ' . $flow['name'], 'qualifier', $CLIENT);
 <div class="page-head"><h1><?= e((string) $flow['name']) ?></h1>
   <div class="page-actions">
     <?= guide_button('qualifier') ?>
+    <?php if (is_client_admin()): ?><a class="btn btn-ghost btn-sm" href="activity.php?type=qualifier&amp;target=<?= $id ?>" title="Who changed, sent or switched this qualifier, and when">&#128340; History</a><?php endif; ?>
     <a class="btn btn-ghost btn-sm" href="qualifiers.php">← All</a>
     <form method="post" style="display:inline" onsubmit="return confirm('Import new leads from the sheet and send them the outreach now?')">
       <?= csrf_field() ?><input type="hidden" name="action" value="send_now">

@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
     if (($_POST['action'] ?? '') === 'toggle') {
         $new = $flow['status'] === 'active' ? 'paused' : 'active';
         db_run("UPDATE flows SET status=? WHERE id=?", [$new, $id]);
+        if (function_exists('activity_result')) activity_result($new === 'active' ? 'Switched on' : 'Switched off');
         if ($new === 'paused') {
             // Deactivating cancels the pending outreach backlog so it stops sending.
             $cancelled = (int) db_val("SELECT COUNT(*) FROM flow_runs WHERE flow_id=? AND status='queued'", [$id]);
@@ -149,7 +150,8 @@ if ($err): ?><div class="alert error"><?= e($err) ?></div><?php endif; ?>
         $sc = json_decode((string) $f['source_config'], true) ?: [];
       ?>
         <tr>
-          <td><strong><?= e((string) $f['name']) ?></strong> <?= $f['status'] === 'draft' ? '<span class="pill gray">draft</span>' : '' ?></td>
+          <td><strong><?= e((string) $f['name']) ?></strong> <?= $f['status'] === 'draft' ? '<span class="pill gray">draft</span>' : '' ?>
+            <?php if (is_client_admin()): ?><div><a href="activity.php?type=qualifier&amp;target=<?= (int) $f['id'] ?>" style="font-size:11.5px;color:var(--muted)">history</a></div><?php endif; ?></td>
           <td><?= (!empty($sc['csv_url']) || !empty($sc['sheet_id'])) ? '<span class="pill green">sheet</span> ' : '' ?><?= (!empty($sc['list_id']) || !empty($sc['list_ids'])) ? '<span class="pill green">list</span>' : '' ?><?= (empty($sc['csv_url']) && empty($sc['sheet_id']) && empty($sc['list_id']) && empty($sc['list_ids'])) ? '<span class="pill gray">uploads</span>' : '' ?></td>
           <?php $m_ = $mc[(int) $f['id']] ?? ['sent' => 0, 'read' => 0, 'unread' => 0, 'failed' => 0]; $ll = 'leads.php?flow=' . (int) $f['id'] . '&msg='; ?>
           <td class="num"><a href="leads.php?flow=<?= (int) $f['id'] ?>"><?= (int) $f['leads'] ?></a></td>

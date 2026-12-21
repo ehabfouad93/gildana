@@ -1902,6 +1902,13 @@ function flow_duplicate(int $flowId, int $clientId, string $kind = ''): int
             [$map[(int) $flow['first_step_id']] ?? null, $newId]);
 
         $pdo->commit();
+        if (function_exists('activity_log')) {
+            $srcName = (string) db_val("SELECT name FROM flows WHERE id=?", [$flowId]);
+            activity_log(basename((string) ($_SERVER['SCRIPT_NAME'] ?? 'automations.php')), 'created_as_copy', [
+                'client_id' => $clientId, 'target_type' => (($fk = (string) db_val("SELECT kind FROM flows WHERE id=?", [$newId])) === 'qualifier' ? 'qualifier' : ($fk === 'agent' ? 'agent' : 'automation')),
+                'target_id' => $newId, 'target_name' => (string) db_val("SELECT name FROM flows WHERE id=?", [$newId]),
+                'result' => 'Copy of "' . $srcName . '" (#' . $flowId . ')']);
+        }
         return $newId;
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();

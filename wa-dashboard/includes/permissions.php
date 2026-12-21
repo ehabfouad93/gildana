@@ -54,7 +54,7 @@ function perm_modules(): array
         'reports'     => ['label' => 'Reports',        'pages' => ['reports.php']],
         'billing'     => ['label' => 'Billing',        'pages' => ['billing.php']],
         'settings'    => ['label' => 'Settings',       'pages' => ['settings.php', 'diagnostics.php']],
-        'team'        => ['label' => 'Team',           'pages' => ['team.php']],
+        'team'        => ['label' => 'Team',           'pages' => ['team.php', 'activity.php']],
     ];
 }
 

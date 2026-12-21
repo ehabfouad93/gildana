@@ -24,6 +24,11 @@ if (($ME['role'] ?? '') !== 'admin'
     redirect('../login.php');
 }
 
+/* Activity log: every change made from a client page, by whom (includes/activity.php). Before the
+   access gate below, so a refused attempt is recorded as well. */
+require_once __DIR__ . '/../includes/activity.php';
+activity_capture($CLIENT);
+
 /** Credits chip for the topbar. */
 function credits_chip(array $client): string
 {

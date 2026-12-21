@@ -89,6 +89,7 @@ function nav_items(string $role): array
             'templates' => ['label' => 'Templates', 'url' => 'templates.php', 'icon' => 'doc'],
             'reports'   => ['label' => 'Reports',   'url' => 'reports.php',   'icon' => 'chart'],
             'team'      => ['label' => 'Team',       'url' => 'team.php',      'icon' => 'team'],
+            'activity'  => ['label' => 'Activity log', 'url' => 'activity.php', 'icon' => 'doc'],
             'plans'     => ['label' => 'Plans',      'url' => 'plans.php',     'icon' => 'chart'],
             'rates'     => ['label' => 'Rates',      'url' => 'rates.php',     'icon' => 'doc'],
             'sms'       => ['label' => 'SMS gateways', 'url' => 'sms.php',     'icon' => 'send'],
@@ -177,6 +178,8 @@ function nav_children(string $group): array
         }
         // Is everything connected and arriving? WhatsApp, Facebook & Instagram webhooks, AI, worker…
         $items[] = ['Health check', 'diagnostics.php', 'diagnostics.php', 0, false, null];
+        // Who did what: the account's admins only.
+        if (!function_exists('is_client_admin') || is_client_admin()) $items[] = ['Activity log', 'activity.php', 'activity.php', 0, false, null];
         return $items;
     }
     if ($group !== 'crm') return [];

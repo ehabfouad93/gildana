@@ -14,6 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['ajax'])) {
     if (($_POST['action'] ?? '') === 'toggle') {
         $new = $flow['status'] === 'active' ? 'paused' : 'active';
         db_run("UPDATE flows SET status=? WHERE id=?", [$new, $id]);
+        if (function_exists('activity_result')) activity_result($new === 'active' ? 'Switched on' : 'Switched off');
         json_out(['ok' => true, 'status' => $new]);
     }
     json_out(['ok' => false]);
