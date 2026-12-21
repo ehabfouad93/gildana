@@ -327,11 +327,12 @@ function wa_line_options(array $client, ?array $user, ?string $kind = null): arr
  * Business Account (each receives every customer message and can reply), and whether the number
  * is also on the WhatsApp Business app (its away / greeting messages). A reply the customer got
  * that is not in the Inbox was sent by one of these, not by Revenect.
+ * 'missing' names Revenect's own app when it is NOT subscribed to this account.
  * ['ok' => bool, 'error', 'own' => app name, 'others' => [['id','name']], 'biz_app' => ?bool]
  */
 function wa_other_apps(array $lineClient): array
 {
-    $out = ['ok' => false, 'error' => '', 'own' => '', 'others' => [], 'biz_app' => null];
+    $out = ['ok' => false, 'error' => '', 'own' => '', 'others' => [], 'biz_app' => null, 'missing' => ''];
     $token = wa_token($lineClient); $waba = trim((string) ($lineClient['waba_id'] ?? '')); $pnid = wa_phone_id($lineClient);
     if ($token === '' || $waba === '') { $out['error'] = 'Missing the WhatsApp Business Account ID or access token.'; return $out; }
     $r = wa_request('GET', wa_graph_base() . '/' . rawurlencode($waba) . '/subscribed_apps', $token);
@@ -346,6 +347,8 @@ function wa_other_apps(array $lineClient): array
         if ($ownId !== '' && $app['id'] === $ownId) $out['own'] = $app['name'] ?: $app['id'];
         else $out['others'][] = $app;
     }
+    // Meta named our app, and it is not on this account's list: Revenect hears nothing through it.
+    if ($out['own'] === '' && !empty($me['json']['id'])) $out['missing'] = (string) ($me['json']['name'] ?? '') ?: (string) $me['json']['id'];
     // Not every number / API version answers this one: unknown stays null.
     if ($pnid !== '') {
         $p = wa_request('GET', wa_graph_base() . '/' . rawurlencode($pnid) . '?fields=is_on_biz_app', $token);

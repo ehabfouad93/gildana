@@ -458,7 +458,7 @@ function chNote(){
             <?php endif; ?>
             <?php if ($nr['kind'] === 'cloud' && $nwCanApi): ?>
             <details style="display:inline-block;position:relative"><summary class="btn btn-ghost btn-sm">Meta details</summary>
-              <form method="post" style="position:absolute;inset-inline-end:0;z-index:6;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:330px;text-align:start">
+              <form method="post" style="margin:8px 0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;width:330px;max-width:80vw;text-align:start;white-space:normal">
                 <?= csrf_field() ?><input type="hidden" name="action" value="nw_meta"><input type="hidden" name="number" value="<?= (int) $nr['id'] ?>">
                 <div class="field"><span class="lbl">Meta App ID</span><input name="app_id" inputmode="numeric" class="ltr" value="<?= e((string) ($nr['app_id'] ?? '')) ?>" placeholder="Same app as the main number"></div>
                 <div class="field"><span class="lbl">WhatsApp Business Account ID</span><input name="waba_id" inputmode="numeric" class="ltr" value="<?= e((string) ($nr['waba_id'] ?? '')) ?>" placeholder="Same as the main number"></div>
@@ -475,7 +475,7 @@ function chNote(){
               else echo 'Nothing received from Meta yet'; ?></span>
             <?php endif; ?>
             <details style="display:inline-block;position:relative"><summary class="btn btn-ghost btn-sm">Rename</summary>
-              <form method="post" style="position:absolute;inset-inline-end:0;z-index:5;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;gap:6px;min-width:260px">
+              <form method="post" style="margin:8px 0;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;gap:6px;width:260px">
                 <?= csrf_field() ?><input type="hidden" name="action" value="nw_rename"><input type="hidden" name="number" value="<?= (int) $nr['id'] ?>">
                 <input name="label" maxlength="60" value="<?= e((string) $nr['label']) ?>" placeholder="Sales, Support, Branch 2…"><button class="btn btn-primary btn-sm">Save</button></form></details>
             <form method="post" style="display:inline" onsubmit="return confirm('Remove <?= e(addslashes($l['label'])) ?>? Nothing more will be sent or received on it. Its conversations stay in the Inbox.')">

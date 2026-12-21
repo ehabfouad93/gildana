@@ -54,6 +54,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $muted = wa_muted_apps(wa_phone_id($lc));
             foreach ($r['others'] as $i => $x) if (isset($muted[$x['id']])) { unset($r['others'][$i]); $lines[] = '✓ ' . $n . ': "' . ($x['name'] ?: $x['id']) . '" is connected but stopped on this number.'; }
             if (!$r['ok']) { $bad = true; $lines[] = '✕ ' . $n . ': could not check — ' . $r['error']; continue; }
+            if ($r['missing'] !== '') {
+                // Replies may still come in through another app whose webhook points here: say when one last did.
+                $h = wa_webhook_health(wa_phone_id($lc));
+                $found = true;
+                $lines[] = '! ' . $n . ': Revenect\'s app "' . $r['missing'] . '" is NOT connected to this number\'s WhatsApp account. Last message received here: ' . ($h['ok_at'] ? date('j M H:i', strtotime((string) $h['ok_at'])) : 'none') . ($h['bad_at'] ? '; last one refused for a wrong app secret: ' . date('j M H:i', strtotime((string) $h['bad_at'])) : '') . '.';
+            }
             if ($r['others']) {
                 $found = true;
                 $names = implode(', ', array_map(fn($x) => '"' . ($x['name'] ?: 'unnamed app') . '" (' . $x['id'] . ')', $r['others']));
