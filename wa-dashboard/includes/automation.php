@@ -2290,6 +2290,10 @@ function automation_campaign_followups(int $cap = 500): int
     $total = 0;
     foreach ($rules as $camp) {
         if ($total >= $cap) break;
+        /* A carousel card's own button ("c2|text") with no wait: the tap starts it at once
+           (automation_campaign_claim), and only the tap knows which card it was — here every card
+           with that text would match. */
+        if (preg_match('/^c\d+\|/', (string) ($camp['follow_button'] ?? '')) && (int) $camp['follow_delay_minutes'] === 0) continue;
         $client = db_row("SELECT * FROM clients WHERE id=?", [(int) $camp['client_id']]);
         $flow   = db_row("SELECT * FROM flows WHERE id=? AND client_id=? AND status NOT IN ('archived','paused')", [(int) $camp['follow_flow_id'], (int) $camp['client_id']]);
         if (!$client || !$flow) continue;
@@ -2340,8 +2344,10 @@ function automation_campaign_followups(int $cap = 500): int
         foreach ($rows as $cm) {
             $contact = db_row("SELECT * FROM contacts WHERE id=?", [(int) $cm['contact_id']]);
             // Always stamp, even when we skip: otherwise a contact who can't be enrolled is
-            // re-examined by every worker run forever.
-            db_run("UPDATE campaign_messages SET follow_enrolled_at=NOW() WHERE id=?", [(int) $cm['id']]);
+            // re-examined by every worker run forever. Stamped only if nobody did meanwhile — the
+            // tap itself (automation_campaign_claim) may have just started this person's automation,
+            // and a second one on top of it is the "extra message".
+            if (db_run("UPDATE campaign_messages SET follow_enrolled_at=NOW() WHERE id=? AND follow_enrolled_at IS NULL", [(int) $cm['id']]) === 0) continue;
             if (!$contact || ($contact['opt_in_status'] ?? 'in') === 'out') continue;
 
             // Scoped to the campaign, not just the flow: the same contact may legitimately be
@@ -2449,8 +2455,17 @@ function automation_campaign_claim(array $client, array $contact, string $text, 
         return null;                                   // read / delivered / timed / no-reply: the worker's business
     }
     if ((string) $camp['follow_audience'] === 'not_replied') return null;
-    $cm = db_row("SELECT * FROM campaign_messages WHERE id=? AND follow_enrolled_at IS NULL", [(int) $ev['campaign_message_id']]);
-    if (!$cm) return null;                             // already followed up
+    $cm = db_row("SELECT * FROM campaign_messages WHERE id=?", [(int) $ev['campaign_message_id']]);
+    if (!$cm) return null;
+    /* Already followed up: once per person and campaign — except a tap on ANOTHER card of the same
+       carousel, which starts that card's automation (not one already started for them). */
+    $again = false;
+    if (!empty($cm['follow_enrolled_at'])) {
+        if (!str_starts_with((string) ($how ?? ''), 'card ')
+            || db_val("SELECT 1 FROM flow_runs WHERE flow_id=? AND contact_id=? AND created_at >= ? LIMIT 1", [$flowId, (int) $contact['id'], (string) ($cm['sent_at'] ?? $cm['follow_enrolled_at'])]))
+            return 'campaign_done|Already answered the campaign "' . $camp['name'] . '" — its automation runs once per person';
+        $again = true;
+    }
     $flow = db_row("SELECT * FROM flows WHERE id=? AND client_id=? AND status NOT IN ('archived','paused')", [$flowId, (int) $client['id']]);
     if (!$flow) return null;
     if (!$flow['first_step_id']) {
@@ -2471,14 +2486,15 @@ function automation_campaign_claim(array $client, array $contact, string $text, 
        closed: the answer is to the campaign. One that started after it keeps the answer. */
     $open = auto_active_run((int) $contact['id']);
     if ($open) {
-        if ((strtotime((string) ($open['updated_at'] ?? $open['created_at'])) ?: 0) > $sentAt) return null;
+        // Another card's tap: they moved on from the first card's conversation.
+        if (!$again && (strtotime((string) ($open['updated_at'] ?? $open['created_at'])) ?: 0) > $sentAt) return null;
         db_run("UPDATE flow_runs SET status='stopped', updated_at=NOW() WHERE id=?", [(int) $open['id']]);
     }
     if ((int) $camp['follow_delay_minutes'] > 0) {
         return 'campaign_wait|Answers the campaign "' . $camp['name'] . '": its automation starts after the wait set there';
     }
     // Once per campaign and person, whichever of this and the worker gets there first.
-    if (db_run("UPDATE campaign_messages SET follow_enrolled_at=NOW() WHERE id=? AND follow_enrolled_at IS NULL", [(int) $cm['id']]) === 0) return null;
+    if (!$again && db_run("UPDATE campaign_messages SET follow_enrolled_at=NOW() WHERE id=? AND follow_enrolled_at IS NULL", [(int) $cm['id']]) === 0) return null;
     auto_start($client, $contact, $flow, $text !== '' ? $text : $buttonId, [], 'whatsapp', ['trigger_kind' => 'campaign']);
     try {      // the same mark the worker's enrolment carries, so the run shows where it came from
         db_run("UPDATE flow_runs SET enrol_key=? WHERE flow_id=? AND contact_id=? AND enrol_key IS NULL ORDER BY id DESC LIMIT 1",

@@ -318,6 +318,8 @@ try {
     $inbound = db_all("SELECT * FROM inbound_log WHERE client_id=? ORDER BY id DESC LIMIT 25", [$cid]);
 } catch (Throwable $e) { /* migration 014 not applied yet */ }
 $LABEL = [
+    'campaign_done' => ['gray',  'Campaign already answered'],
+    'campaign_wait' => ['gray',  'Waits, then the campaign\'s automation'],
     'replied'     => ['green', 'Replied'],
     'no_send'     => ['red',   'Tried but nothing sent'],
     'no_flow'     => ['amber', 'No automation matched'],
