@@ -265,6 +265,12 @@ if (!$quals) {
         }
         if ($stuck) $problems[] = '"' . $f['name'] . '": ' . $stuck . ' lead(s) replied but the AI has not answered yet — see "Why incoming messages were or weren\'t answered" below, and press "Test AI key".';
     }
+    // The same person in two active qualifiers gets the first message from each (now skipped when it is the same message).
+    if (count($activeQ) > 1) {
+        $qIds = implode(',', array_map(fn($f) => (int) $f['id'], $activeQ));
+        $shared = (int) db_val("SELECT COUNT(*) FROM (SELECT contact_id FROM flow_runs WHERE flow_id IN ($qIds) GROUP BY contact_id HAVING COUNT(DISTINCT flow_id) > 1) x");
+        if ($shared) $problems[] = number_format($shared) . ' contact(s) are in more than one active qualifier, so each one messages them. Switch off copies and tests you no longer need. (The same message is not sent twice in 24 hours — those are skipped.)';
+    }
     if (!($CLIENT['ai_provider'] && $CLIENT['ai_api_key_enc'])) $problems[] = 'No AI key set — leads will score 0.';
     if ($problems) $add('fail', 'Lead qualifiers', count($activeQ) . ' active, but:', implode(' ', $problems));
     else $add('ok', 'Lead qualifiers', count($activeQ) . ' active and configured.', '');

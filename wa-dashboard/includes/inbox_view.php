@@ -467,7 +467,14 @@ async function pollThread(){
         ? `<span class="ib-btn ib-list-btn">☰ ${esc(m.btns.button||'Choose')}</span><span class="ib-list-items">${m.btns.items.map(t=>esc(t)).join(' · ')}</span>`
         : m.btns.items.map(t=>`<span class="ib-btn">${esc(t)}</span>`).join('')) + `</div>`;
     if (m.tpl && window.tplPreview) div.classList.add('ib-has-tpl');
-    div.innerHTML=inner+st+errLine;
+    // Who / what sent it: the qualifier, automation, campaign or teammate — linked to it.
+    let org = '';
+    if (m.origin) {
+      const ic = {qualifier:'🎯', automation:'🤖', agent:'🤖', campaign:'📣', manual:'👤'}[m.origin.kind] || '•';
+      const txt = `${ic} ${esc(m.origin.label)}${m.origin.name ? ' · ' + esc(m.origin.name) : ''}`;
+      org = m.origin.url ? `<a class="ib-origin" href="${esc(m.origin.url)}" target="_blank" rel="noopener" title="Open what sent this">${txt}</a>` : `<span class="ib-origin">${txt}</span>`;
+    }
+    div.innerHTML=inner+org+st+errLine;
     body.appendChild(div);
   });
   if(d.messages.length && atBottom) body.scrollTop=body.scrollHeight;

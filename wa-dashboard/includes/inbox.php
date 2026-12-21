@@ -495,7 +495,7 @@ function inbox_thread(int $clientId, int $contactId, int $afterId = 0, int $limi
     // Same reason as msg_log below: between a pull and its migration these may not exist yet,
     // and a thread that will not load at all is far worse than one missing a Send again button.
     $extra = '';
-    foreach (['error_code', 'source_ref_id', 'template_id', 'media_mime', 'media_name', 'wa_message_id', 'media_ref', 'media_path', 'via', 'channel'] as $col) {
+    foreach (['error_code', 'source_ref_id', 'template_id', 'media_mime', 'media_name', 'wa_message_id', 'media_ref', 'media_path', 'via', 'channel', 'sent_by_user_id'] as $col) {
         if (db_has_column('messages', $col)) $extra .= ', ' . $col;
     }
     /* Opening a conversation shows its latest messages in the order they happened. Past chats
@@ -546,7 +546,9 @@ function inbox_thread(int $clientId, int $contactId, int $afterId = 0, int $limi
            thread shows them too — taken from the step that sent it (its run and WhatsApp id). */
         if (($r['direction'] ?? '') === 'out' && ($r['source'] ?? '') === 'automation' && in_array($r['type'] ?? '', ['buttons', 'list'], true)
             && ($btns = inbox_automation_buttons($r))) $r['btns'] = $btns;
-        unset($r['wa_message_id'], $r['media_ref'], $r['media_path'], $r['via']);
+        // Where an outgoing message came from — which qualifier, automation, campaign or person.
+        if (($r['direction'] ?? '') === 'out' && ($o = inbox_message_origin($clientId, $r))) $r['origin'] = $o;
+        unset($r['wa_message_id'], $r['media_ref'], $r['media_path'], $r['via'], $r['sent_by_user_id']);
     }
     unset($r);
 
@@ -608,6 +610,47 @@ function inbox_thread(int $clientId, int $contactId, int $afterId = 0, int $limi
     }
     unset($r);
     return $rows;
+}
+
+/**
+ * What sent an outgoing message, for the thread: ['kind','label','name','url'] or null.
+ * The Lead Qualifier / automation (by its run), the campaign (by its queued message), or the
+ * person who sent it by hand. Cached per request: a thread repeats the same few sources.
+ */
+function inbox_message_origin(int $clientId, array $m): ?array
+{
+    static $cache = [];
+    $src = (string) ($m['source'] ?? '');
+    $ref = (int) ($m['source_ref_id'] ?? 0);
+    $key = $src . ':' . $ref . ':' . (int) ($m['sent_by_user_id'] ?? 0);
+    if (array_key_exists($key, $cache)) return $cache[$key];
+    $o = null;
+    try {
+        if (in_array($src, ['qualifier', 'automation', 'agent'], true) && $ref > 0) {
+            $f = db_row("SELECT f.id, f.name, f.kind, r.enrol_key FROM flow_runs r JOIN flows f ON f.id=r.flow_id WHERE r.id=? AND r.client_id=?", [$ref, $clientId]);
+            if ($f) {
+                $kind = (string) $f['kind'];
+                $o = ['kind' => $kind === 'qualifier' ? 'qualifier' : ($kind === 'agent' ? 'agent' : 'automation'),
+                      'label' => $kind === 'qualifier' ? 'Lead Qualifier' : ($kind === 'agent' ? 'AI agent' : 'Automation'),
+                      'name' => (string) $f['name'], 'id' => (int) $f['id'],
+                      'url' => ($kind === 'qualifier' ? 'qualifier_edit.php?id=' : ($kind === 'agent' ? 'agent_edit.php?id=' : 'automation_edit.php?id=')) . (int) $f['id']];
+                // A campaign's follow-up automation says so.
+                if (preg_match('/^camp:(\d+):/', (string) ($f['enrol_key'] ?? ''), $cm)
+                    && ($cn = db_val("SELECT name FROM campaigns WHERE id=? AND client_id=?", [(int) $cm[1], $clientId]))) $o['name'] .= ' (after campaign "' . $cn . '")';
+            }
+        } elseif ($src === 'campaign' && $ref > 0) {
+            $c = db_row("SELECT c.id, c.name FROM campaign_messages cm JOIN campaigns c ON c.id=cm.campaign_id WHERE cm.id=? AND c.client_id=?", [$ref, $clientId]);
+            if ($c) $o = ['kind' => 'campaign', 'label' => 'Campaign', 'name' => (string) $c['name'], 'id' => (int) $c['id'], 'url' => 'report.php?id=' . (int) $c['id']];
+        }
+        if (!$o && in_array($src, ['manual', 'crm'], true)) {
+            $u = (int) ($m['sent_by_user_id'] ?? 0) ? db_row("SELECT name, email FROM users WHERE id=?", [(int) $m['sent_by_user_id']]) : null;
+            $o = ['kind' => 'manual', 'label' => 'Sent by', 'name' => $u ? user_display_name($u) : 'a team member', 'url' => ''];
+        }
+        if (!$o && $src !== '' && $src !== 'inbound') {
+            $o = ['kind' => $src, 'label' => ucfirst($src), 'name' => $ref > 0 ? '#' . $ref : '', 'url' => ''];
+        }
+    } catch (Throwable $e) { $o = null; }
+    return $cache[$key] = $o;
 }
 
 /** Mark a thread read (clears its unread count). */

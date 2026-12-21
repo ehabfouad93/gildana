@@ -2211,3 +2211,7 @@ a.viz-kpi:hover { border-color: var(--brand); }
 @media (max-width: 700px) { .kb-row { grid-template-columns: auto 1fr; } .kb-act { grid-column: 1 / -1; justify-content: flex-start; } }
 .kb-row .kb-main input.kb-title { border: 1px solid transparent; padding: 2px 4px; margin-inline-start: -4px; min-height: 0; height: auto; box-shadow: none; border-radius: 6px; width: 100%; font-weight: 600; font-size: 14px; background: transparent; }
 .kb-row .kb-main input.kb-title:hover, .kb-row .kb-main input.kb-title:focus { border-color: var(--line); background: var(--surface, #fff); }
+
+/* Inbox: what sent an outgoing message (qualifier / automation / campaign / teammate). */
+.ib-origin { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+a.ib-origin:hover { color: var(--brand, #6d28d9); text-decoration: underline; }

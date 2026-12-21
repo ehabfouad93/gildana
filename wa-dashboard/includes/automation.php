@@ -2698,6 +2698,7 @@ function automation_send_outreach(int $maxPerRun = 0, int $onlyFlowId = 0): int
         $cruns  = array_slice($cruns, 0, $budget);
 
         $tplCache = [];  // flowId => ['name','lang','varCount','vars','stepId'] | null
+        $batchSeen = []; // "contact|template" → run id: one copy per person in this batch
         $items = [];     // runId => item for wa_send_template_batch
         $meta  = [];     // runId => ['flow_id','contact_id','stepId']
         foreach ($cruns as $r) {
@@ -2732,6 +2733,33 @@ function automation_send_outreach(int $maxPerRun = 0, int $onlyFlowId = 0): int
             $ov = (array) ((json_decode((string) $r['context'], true) ?: [])['outreach'] ?? []);
             if ($ov) $t = auto_outreach_override($ov, $cid, $t ? $t['stepId'] : 0) ?? $t;
             if (!$t) { auto_mark_run_error((int) $r['id'], 'No outreach template configured.'); continue; }
+
+            /* The same first message to the same person twice in a day — two qualifiers (a copy, a
+               test) holding the same lead, or a campaign that just sent it — is skipped, not sent
+               again. Within this batch too, where the sends go out in parallel. */
+            $tplId = (int) ($t['template_id'] ?? 0);
+            $plainBody = ($t['plain'] ?? '') !== '' ? auto_render((string) $t['plain'], ['name' => $r['contact_name'], 'phone_e164' => $r['phone_e164']], ['fields' => []]) : '';
+            $dupKey = (int) $r['contact_id'] . '|' . ($tplId ?: 'p' . md5($plainBody . '|' . ($t['media'] ?? '')));
+            $prev = isset($batchSeen[$dupKey]) ? ['source' => 'qualifier', 'source_ref_id' => $batchSeen[$dupKey], 'created_at' => date('Y-m-d H:i:s')] : null;
+            if (!$prev && ($tplId || $plainBody !== '')) {
+                try {
+                    $prev = $tplId
+                        ? db_row("SELECT source, source_ref_id, created_at FROM messages WHERE client_id=? AND contact_id=? AND direction='out' AND template_id=?
+                                    AND COALESCE(status,'') <> 'failed' AND created_at > NOW() - INTERVAL 24 HOUR ORDER BY id DESC LIMIT 1", [$cid, (int) $r['contact_id'], $tplId])
+                        : db_row("SELECT source, source_ref_id, created_at FROM messages WHERE client_id=? AND contact_id=? AND direction='out' AND body IN (?,?)
+                                    AND COALESCE(status,'') <> 'failed' AND created_at > NOW() - INTERVAL 24 HOUR ORDER BY id DESC LIMIT 1", [$cid, (int) $r['contact_id'], $plainBody, '🖼️ ' . $plainBody]);
+                } catch (Throwable $e) { $prev = null; }
+            }
+            if ($prev) {
+                $who = function_exists('inbox_message_origin') ? inbox_message_origin($cid, $prev) : null;
+                $why = 'Skipped: this person already got the same message' . ($who ? ' from ' . $who['label'] . ($who['name'] !== '' ? ' "' . $who['name'] . '"' : '') : '')
+                     . ' at ' . date('H:i', strtotime((string) $prev['created_at']) ?: time()) . ' — not sent twice.';
+                $ctx = json_decode((string) $r['context'], true) ?: [];
+                $ctx['skipped_duplicate'] = $why;
+                db_run("UPDATE flow_runs SET status='stopped', context=?, updated_at=NOW() WHERE id=?", [json_encode($ctx, JSON_UNESCAPED_UNICODE), (int) $r['id']]);
+                continue;
+            }
+            $batchSeen[$dupKey] = (int) $r['id'];
 
             if (credits_adjust($cid, -1, 'automation', null) === null) {
                 auto_mark_run_error((int) $r['id'], 'Insufficient credits.'); continue;
