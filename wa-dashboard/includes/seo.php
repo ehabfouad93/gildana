@@ -254,21 +254,12 @@ function seo_ai_bots(): array
     ];
 }
 
-/** The parts of the site that are never for crawlers: the app, the API, the hooks. */
-function seo_private_paths(): array
-{
-    // Only what a crawler could reach by following links. Internal folders are refused by the server
-    // anyway, and naming them here would only advertise them.
-    return ['/admin/', '/client/', '/uploads/', '/api.php', '/crm_hook.php',
-            '/webhook.php', '/webhook_leads.php', '/webhook_personal.php', '/google_oauth.php', '/meta_oauth.php', '/push_status.php',
-            '/push_subscribe.php', '/prefs.php', '/captcha.php', '/setup.php', '/logout.php', '/help.php'];
-}
-
 function seo_robots_txt(): string
 {
     $site = seo_site_url();
     $rules = fn(bool $allow) => $allow
-        ? "Allow: /\n" . implode('', array_map(fn($p) => "Disallow: $p\n", seo_private_paths()))
+        // Private pages are not listed: they answer "noindex" and ask for a sign-in (includes/bootstrap.php).
+        ? "Allow: /\n"
         : "Disallow: /\n";
     $out = "# " . brand_name() . " — " . $site . "\n";
     if (seo_get('seo_index') !== '1') return $out . "# Indexing is switched off in Admin → SEO.\nUser-agent: *\nDisallow: /\n";

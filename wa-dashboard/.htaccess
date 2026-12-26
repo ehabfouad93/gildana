@@ -23,6 +23,18 @@
     </FilesMatch>
 </IfModule>
 
+# Notes, database scripts and deployment files are for whoever runs the server, not for visitors.
+<FilesMatch "\.(md|sql|sh|ya?ml|template|bak|old|orig|log|ini|lock)$">
+    Require all denied
+</FilesMatch>
+
+# Do not say what runs here (the Server header itself is set in deploy/docker).
+<IfModule mod_headers.c>
+    Header unset X-Powered-By
+    Header always unset X-Powered-By
+</IfModule>
+ServerSignature Off
+
 # Files people sent on WhatsApp are private: served only through client/media.php, signed in.
 RedirectMatch 404 (^|/)uploads/inbound/
 RedirectMatch 404 (^|/)uploads/materials/
@@ -35,6 +47,7 @@ RedirectMatch 404 (^|/)uploads/materials/
 # Being found (Admin → SEO): these are built from the settings, not files on disk.
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteRule ^security\.txt$ security.php [L]
     RewriteRule ^robots\.txt$ robots.php [L]
     RewriteRule ^sitemap\.xml$ sitemap.php [L]
     RewriteRule ^llms\.txt$ llms.php [L]

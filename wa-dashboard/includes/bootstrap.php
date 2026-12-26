@@ -12,6 +12,45 @@ require __DIR__ . '/crypto.php';
 require __DIR__ . '/db.php';
 require __DIR__ . '/auth.php';
 
+/** This request's page: "index.php" at the top level, "client/index.php" inside a folder. */
+function security_page(): string
+{
+    $p = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    return (preg_match('~/(client|admin)/[^/]+$~', $p, $m) ? $m[1] . '/' : '') . basename($p);
+}
+
+/**
+ * The Content-Security-Policy, enforced.
+ *
+ * Signed-in pages run this site's own scripts only. Scripts from elsewhere are allowed in two
+ * places: the public pages, where Admin → SEO may add tracking tags and free code from any
+ * service (and signed-in pages too when the admin ticked "also inside the app"), and the
+ * Google Sheets picker, which is Google's own page code.
+ *
+ * 'unsafe-inline' stays for now: the pages carry inline <script> and onclick code throughout.
+ */
+function security_csp(bool $selfFrame): string
+{
+    $page = security_page();
+    $script = "'self' 'unsafe-inline'"; $connect = "'self'";
+    $tags = in_array($page, ['index.php', 'request.php', 'help-center.php'], true);
+    if (!$tags && str_contains($page, '/')) {
+        try { $tags = (string) db_val("SELECT v FROM app_settings WHERE k='code_in_app'") === '1'; } catch (Throwable $e) {}
+    }
+    if ($tags) { $script .= ' https:'; $connect .= ' https: wss:'; }
+    elseif ($page === 'client/google_sheet.php') {
+        $script .= " 'unsafe-eval' https://apis.google.com https://*.google.com https://*.gstatic.com https://*.googleapis.com";
+        $connect .= ' https://*.google.com https://*.googleapis.com';
+    }
+    return "default-src 'self'; script-src $script; connect-src $connect; "
+         // Email designs, templates and avatars bring pictures, fonts and styles from their own hosts.
+         . "img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; "
+         . "style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; "
+         . "frame-src 'self' https:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; "
+         // Connecting Google, Meta, a shop or Zoho is a form that redirects to their site.
+         . "form-action 'self' https:; frame-ancestors " . ($selfFrame ? "'self'" : "'none'");
+}
+
 /* Security headers, emitted here so every page gets them regardless of which web server
    is in front — the Docker/Traefik deployment and the nginx template alike. */
 if (PHP_SAPI !== 'cli' && !headers_sent()) {
@@ -29,14 +68,12 @@ if (PHP_SAPI !== 'cli' && !headers_sent()) {
           || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     if ($https) header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 
-    /* Report-only to start with. The pages still carry inline <script> and style attributes,
-       so enforcing this today would break the flow canvas and the charts; run it in
-       report-only, clear the reports, then switch to Content-Security-Policy. */
-    header("Content-Security-Policy-Report-Only: default-src 'self'; "
-         . "img-src 'self' data: blob: https:; "
-         . "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-         . "font-src 'self' https://fonts.gstatic.com data:; "
-         . "connect-src 'self'; frame-ancestors " . ($selfFrame ? "'self'" : "'none'") . "; base-uri 'self'; form-action 'self'");
+    header('Content-Security-Policy: ' . security_csp($selfFrame));
+    // Nothing here uses these; an injected script or an embedded page cannot ask for them either.
+    header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), browsing-topics=()');
+    /* Kept out of search engines here rather than by listing the paths in robots.txt, which
+       told everyone where they are. */
+    if (!in_array(security_page(), ['index.php', 'request.php', 'help-center.php', 'robots.php', 'sitemap.php'], true)) header('X-Robots-Tag: noindex, nofollow');
 }
 
 if (session_status() !== PHP_SESSION_ACTIVE) {

@@ -38,6 +38,10 @@ services:
       - traefik.http.routers.revenect.tls=true
       - traefik.http.routers.revenect.tls.certresolver=${TRAEFIK_CERTRESOLVER}
       - traefik.http.services.revenect.loadbalancer.server.port=80
+      # Drop the headers that name the software behind the site (an empty value removes one).
+      - traefik.http.routers.revenect.middlewares=revenect-quiet
+      - traefik.http.middlewares.revenect-quiet.headers.customresponseheaders.Server=
+      - traefik.http.middlewares.revenect-quiet.headers.customresponseheaders.X-Powered-By=
 
   # The send worker, as part of the stack rather than a host crontab entry.
   #
