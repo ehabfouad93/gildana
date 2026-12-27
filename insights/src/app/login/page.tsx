@@ -10,7 +10,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { reset } = await searchParams;
   await loadSettings();
   return (
-    <AuthCard title="Insights" sub="Ads, analytics, SEO and GEO for every client.">
+    <AuthCard title="Welcome back" sub="Sign in to see what your ads, website and customers did today.">
       {reset && <p className="mb-4 rounded-lg bg-green-50 p-3 text-sm text-good">Password changed — sign in with your new password.</p>}
       <LoginForm />
       <p className="mt-4 text-center text-sm"><Link href="/forgot-password" className="text-accent hover:underline">Forgot password?</Link></p>

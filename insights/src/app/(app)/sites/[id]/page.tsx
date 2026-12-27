@@ -26,7 +26,7 @@ export default async function SiteSetup({ params }: { params: Promise<{ id: stri
         <div className="card space-y-3 lg:col-span-2">
           <h2 className="font-semibold">1 · Install the tracking code</h2>
           <p className="text-sm text-muted">Paste this before <code>&lt;/head&gt;</code> on every page (or add it as a Custom HTML tag in Google Tag Manager). It only accepts data from <b>{site.domain}</b> and its subdomains{site.path ? <> — and only counts pages under <b>{site.path}</b>, so the code can sit in a shared template</> : null}.</p>
-          <div className="flex items-start gap-2"><pre className="flex-1 overflow-x-auto rounded-lg bg-side p-3 text-xs text-white">{snippet}</pre><CopyButton text={snippet} /></div>
+          <div className="flex items-start gap-2"><pre className="flex-1 overflow-x-auto rounded-lg bg-forest p-3 text-xs text-white">{snippet}</pre><CopyButton text={snippet} /></div>
           <p className="text-sm">{last ? <span className="text-good">● Receiving data — last hit {last.lastSeenAt.toISOString().replace("T", " ").slice(0, 16)} UTC</span> : <span className="text-muted">○ No data received yet.</span>}</p>
           <details className="text-sm text-muted">
             <summary className="cursor-pointer">Track custom events and conversions</summary>

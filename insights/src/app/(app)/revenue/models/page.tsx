@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { retrainModelsAction } from "@/app/actions/revenue";
+import { RevenueNav } from "@/components/revenue-nav";
 import { PageHeader } from "@/components/shell";
 import { db } from "@/lib/db";
 import { canEdit, requireModule } from "@/lib/tenancy";
@@ -27,8 +27,8 @@ export default async function Models() {
     <>
       <PageHeader title="Prediction models" sub={`Trained nightly on your own CRM outcomes (${FEATURES.length} signals per person); put in use only when they beat the simpler stage-based estimate on recent history they never saw`}>
         {canEdit(v) && <form action={retrainModelsAction}><button className="btn-ghost">Retrain now</button></form>}
-        <Link className="btn-ghost" href="/revenue">← Revenue</Link>
       </PageHeader>
+      <RevenueNav active="/revenue/models" />
       <div className="space-y-4">
         {TARGETS.map((t) => {
           const versions = models.filter((m) => m.target === t.key);

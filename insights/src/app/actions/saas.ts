@@ -162,7 +162,7 @@ export async function sendTestEmailAction(_: string | null, form: FormData): Pro
   if (!mailEnabled()) return "error:Fill in the mail server, mailbox and password, then Save, before testing.";
   const to = String(form.get("to") || v.email).trim();
   try {
-    await sendMail({ to, subject: "Gildana Insights test email", text: `This is a test from Gildana Insights.\n\nIf you can read this, password resets and invitations will be delivered.\n\nSent ${new Date().toISOString()}` });
+    await sendMail({ to, subject: "Signalytics test email", text: `This is a test from Signalytics.\n\nIf you can read this, password resets and invitations will be delivered.\n\nSent ${new Date().toISOString()}` });
     revalidatePath("/admin/platforms");
     return `ok:Sent to ${to}. If it isn't in the inbox within a minute, check spam — and add an SPF record for the sending server to your domain's DNS.`;
   } catch (e) {

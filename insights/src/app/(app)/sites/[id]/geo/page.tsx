@@ -220,8 +220,8 @@ export default async function Geo({ params, searchParams }: { params: Promise<{ 
             </div>
             <div className="card">
               <h2 className="font-semibold">Who the assistants name instead</h2>
-              {sov.top.length ? <Chart height={220} option={barOption(sov.top.map((t) => t.name), [{ name: "Answers naming them", data: sov.top.map((t) => t.mentions), color: "#94a3b8" }], true)} /> : <p className="text-sm text-muted">No other names yet.</p>}
-              {trend.length > 1 && <><h3 className="mt-2 text-sm font-semibold">Brand named, by week</h3><Chart height={160} option={lineOption(trend.map((t) => t.w), [{ name: "% of answers", data: trend.map((t) => t.rate), color: "#c4973a" }])} /></>}
+              {sov.top.length ? <Chart height={220} option={barOption(sov.top.map((t) => t.name), [{ name: "Answers naming them", data: sov.top.map((t) => t.mentions), color: "#B8C4BD" }], true)} /> : <p className="text-sm text-muted">No other names yet.</p>}
+              {trend.length > 1 && <><h3 className="mt-2 text-sm font-semibold">Brand named, by week</h3><Chart height={160} option={lineOption(trend.map((t) => t.w), [{ name: "% of answers", data: trend.map((t) => t.rate), color: "#12B76A" }])} /></>}
             </div>
           </div>
         )}
@@ -321,7 +321,7 @@ export default async function Geo({ params, searchParams }: { params: Promise<{ 
               <div className="card"><h2 className="mb-2 text-sm font-semibold">By bot</h2>
                 <DataTable search={false} initialSort="hits" cols={[{ key: "bot", label: "Bot", sub: "who" }, { key: "hits", label: "Requests", fmt: "num" }]} rows={byBot.map((b) => ({ bot: b.bot, who: meta.get(b.bot) ? `${meta.get(b.bot)!.owner} · ${meta.get(b.bot)!.purpose}` : "", hits: b._sum.hits ?? 0 }))} /></div>
               <div className="card"><h2 className="mb-2 text-sm font-semibold">By day</h2>
-                <Chart height={240} option={barOption(byDay.map((d) => d.day.toISOString().slice(5, 10)), [{ name: "Requests", data: byDay.map((d) => d._sum.hits ?? 0), color: "#2563eb" }])} /></div>
+                <Chart height={240} option={barOption(byDay.map((d) => d.day.toISOString().slice(5, 10)), [{ name: "Requests", data: byDay.map((d) => d._sum.hits ?? 0), color: "#0E9384" }])} /></div>
             </div>
             <div className="card"><h2 className="mb-2 text-sm font-semibold">Pages the bots read most</h2>
               <DataTable csvName="ai-bot-pages" initialSort="hits" cols={[{ key: "path", label: "Path", wrap: true }, { key: "hits", label: "Requests", fmt: "num" }]} rows={byPath.map((p) => ({ path: p.path, hits: p._sum.hits ?? 0 }))} /></div>

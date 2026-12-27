@@ -50,3 +50,16 @@ export async function setStageAction(form: FormData) {
   await db.adSet.update({ where: { id: set.id }, data: { funnelStageManual: (STAGES as readonly string[]).includes(stage) ? stage : "" } });
   revalidatePath(`/campaigns/${set.campaignId}`);
 }
+
+/** Adds one tag to many campaigns at once (the Campaigns page's "Add tag" for ticked rows). Keeps their other tags. */
+export async function addTagToCampaignsAction(tagId: string, campaignIds: string[]): Promise<{ ok: boolean; message: string }> {
+  const v = await tagger();
+  const tag = await db.tag.findFirst({ where: { id: tagId, clientId: v.clientId }, select: { id: true, name: true } });
+  if (!tag) return { ok: false, message: "Tag not found." };
+  const campaigns = await db.campaign.findMany({ where: { id: { in: campaignIds.slice(0, 500) }, account: { connection: { clientId: v.clientId }, ...accessWhere(v.access) } }, select: { id: true } });
+  const have = new Set((await db.entityTag.findMany({ where: { tagId: tag.id, level: "CAMPAIGN", entityId: { in: campaigns.map((c) => c.id) } }, select: { entityId: true } })).map((x) => x.entityId));
+  const add = campaigns.filter((c) => !have.has(c.id));
+  if (add.length) await db.entityTag.createMany({ data: add.map((c) => ({ tagId: tag.id, level: "CAMPAIGN", entityId: c.id })) });
+  revalidatePath("/campaigns");
+  return { ok: true, message: `Tagged ${campaigns.length} ${campaigns.length === 1 ? "campaign" : "campaigns"} “${tag.name}”.` };
+}

@@ -8,11 +8,11 @@ export function AddDestination({ companies, mustPick }: { companies: { id: strin
   const [res, action, pending] = useActionState(addDestinationAction, null);
   return (
     <form action={action} className="space-y-3">
-      <div className="grid gap-3 md:grid-cols-[1fr_2fr_1fr]">
-        <div><label className="label">Name</label><input className="input" name="name" required maxLength={80} placeholder="e.g. CRM, Leads sheet" /></div>
-        <div><label className="label">Address that receives the leads</label><input className="input" name="url" type="url" required placeholder="https://…" /></div>
+      <div className="grid gap-3">
+        <div><label className="label">Name</label><input className="input" name="name" required maxLength={80} placeholder="e.g. Zoho · sales" /></div>
         <div><label className="label">Leads of</label>
           <select className="input" name="companyId">{!mustPick && <option value="">All companies</option>}{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+        <div><label className="label">Webhook address</label><input className="input" name="url" type="url" required placeholder="https://…" /></div>
       </div>
       <button className="btn" disabled={pending}>{pending ? "Adding…" : "Add destination"}</button>
       {res && !res.ok && <p className="text-sm text-bad">{res.message}</p>}

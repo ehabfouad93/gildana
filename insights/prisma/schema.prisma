@@ -866,6 +866,43 @@ model AccountClaim {
   @@index([status])
 }
 
+/// "Request to join" from the public landing page (/) or its shareable copy (/request).
+/// There is no open sign-up by default: Gildana works each request New → Contacted,
+/// then opens a workspace for it (Converted) or declines it.
+model JoinRequest {
+  id          String    @id @default(cuid())
+  name        String
+  email       String
+  jobTitle    String    @default("")
+  company     String    @default("")
+  phone       String    @default("")
+  website     String    @default("")
+  /// What they need: "brand" (one business) or "agency" (several brands).
+  kind        String    @default("brand")
+  /// Monthly ad spend band, as picked on the form.
+  adSpend     String    @default("")
+  /// Platforms they advertise on (META, GOOGLE, ...).
+  platforms   String[]  @default([])
+  about       String    @default("")
+  status      String    @default("new") // new | contacted | converted | declined
+  notes       String    @default("")
+  /// "landing" (form on /) or "link" (/request).
+  source      String    @default("landing")
+  utmSource   String    @default("")
+  utmMedium   String    @default("")
+  utmCampaign String    @default("")
+  referrer    String    @default("")
+  ip          String    @default("")
+  userAgent   String    @default("")
+  /// The workspace opened from this request.
+  clientId    String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([ip, createdAt])
+}
+
 // ───────────────────────── Optimisation: proposals, rules, tags ─────────────────────────
 
 /// A change to a live ad account. Audits and rules only propose; a person applies.

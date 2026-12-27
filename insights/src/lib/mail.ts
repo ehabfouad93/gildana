@@ -24,7 +24,7 @@ export const mailEnabled = () => !!config();
 /** The address mail is sent from: MAIL_FROM, else the SMTP username. */
 export function fromAddress(): string {
   const user = setting("SMTP_USER");
-  return setting("MAIL_FROM") || (user.includes("@") ? `Gildana Insights <${user}>` : "Gildana Insights <noreply@gildana.net>");
+  return setting("MAIL_FROM") || (user.includes("@") ? `Signalytics <${user}>` : "Signalytics <noreply@gildana.net>");
 }
 
 let transport: { key: string; t: Transporter } | null = null;
