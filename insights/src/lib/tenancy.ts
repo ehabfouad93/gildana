@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import type { Platform, Prisma } from "@prisma/client";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
@@ -58,8 +59,11 @@ export const WORKSPACE_COOKIE = "gi_ws";
 /**
  * The signed-in user, read fresh from the database on every request so a role
  * change, a company restriction, a disabled or deleted user applies at once.
+ * Read once per request (the layout, the page and its helpers share it).
  */
-export async function getViewer(): Promise<Viewer | null> {
+export const getViewer = cache(readViewer);
+
+async function readViewer(): Promise<Viewer | null> {
   await loadSettings();
   const s = await auth();
   if (!s?.user?.id) return null;

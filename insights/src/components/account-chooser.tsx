@@ -23,7 +23,7 @@ export function AccountChooser({ connectionId, rows, initial, next, platformLabe
   const removing = rows.filter((r) => r.added && !ticked.has(r.externalId));
   const adding = rows.filter((r) => !r.added && ticked.has(r.externalId));
   const flip = (ids: string[], on: boolean) => setTicked((s) => { const n = new Set(s); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n; });
-  const title = (s: string) => (s === "chosen" ? `Chosen in ${platformLabel}'s window (or your own accounts)` : s === "in the dashboard" ? "In the dashboard, added by number or no longer listed by this login" : `Through the business “${s}”`);
+  const title = (s: string) => (s === "chosen" ? `Your ${platformLabel} ad accounts` : s === "in the dashboard" ? "In the dashboard, added by number or no longer listed by this login" : `Through the business “${s}”`);
 
   return (
     <div className="space-y-4">

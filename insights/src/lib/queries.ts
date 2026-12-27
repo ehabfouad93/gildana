@@ -405,10 +405,9 @@ export async function creativeData(scope: Scope, r: Range, filter: { platform?: 
   if (!ads.length) return [];
   const today = new Date().toISOString().slice(0, 10);
   const recent = { from: new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10), to: today };
-  const [{ rows }, { rows: daily }] = await Promise.all([
-    grouped(scope, r, "AD", ["entityId"]),
-    grouped(scope, recent, "AD", ["entityId", "date"]),
-  ]);
+  // Day-by-day numbers only feed the fatigue check, which looks at active ads only.
+  const active = ads.filter((a) => a.status === "ACTIVE").map((a) => a.id);
+  const [{ rows }, daily] = await Promise.all([grouped(scope, r, "AD", ["entityId"]), adDaily(scope, recent, active)]);
   const days = new Map<string, AdDay[]>();
   for (const [k, t] of daily) {
     const [id, date] = k.split("|");
@@ -424,6 +423,32 @@ export async function creativeData(scope: Scope, r: Range, filter: { platform?: 
       days: (days.get(a.id) ?? []).sort((x, y) => x.date.localeCompare(y.date)),
     }];
   });
+}
+
+/**
+ * Per-ad daily totals for the given ads, in the reporting currency. Plain SQL:
+ * tens of thousands of rows are several times faster than through groupBy.
+ */
+async function adDaily(scope: Scope, r: Range, adIds: string[]): Promise<Map<string, Totals>> {
+  const out = new Map<string, Totals>();
+  if (!adIds.length) return out;
+  const [raw, info, fx] = await Promise.all([
+    db.$queryRaw<{ accountId: string; entityId: string; day: string; spend: number; impressions: number; reach: number; clicks: number; linkClicks: number; conversions: number; leads: number; purchases: number; value: number; videoViews: number }[]>`
+      SELECT "accountId", "entityId", to_char(date, 'YYYY-MM-DD') AS day,
+             SUM(spend)::float8 AS spend, SUM(impressions)::float8 AS impressions, SUM(reach)::float8 AS reach, SUM(clicks)::float8 AS clicks,
+             SUM("linkClicks")::float8 AS "linkClicks", SUM(conversions)::float8 AS conversions, SUM(leads)::float8 AS leads,
+             SUM(purchases)::float8 AS purchases, SUM(value)::float8 AS value, SUM("videoViews")::float8 AS "videoViews"
+      FROM "StatDaily"
+      WHERE "accountId" = ANY(${scope.accountIds}) AND level = 'AD' AND "entityId" = ANY(${adIds}) AND date >= ${toDate(r.from)} AND date <= ${toDate(r.to)}
+      GROUP BY 1, 2, 3`,
+    accountInfo(scope.accountIds),
+    fxTable(),
+  ]);
+  for (const g of raw) {
+    const key = `${g.entityId}|${g.day}`;
+    out.set(key, add(out.get(key) ?? { ...ZERO }, toTotals(g, info.get(g.accountId)?.currency ?? scope.currency, scope.currency, fx)));
+  }
+  return out;
 }
 
 /** The ad sets with the most spend in the range, with their campaign and funnel stage. */

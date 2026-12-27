@@ -52,3 +52,12 @@ body { background: var(--bg); color: var(--ink); }
   body { background: white; }
   .card { box-shadow: none; break-inside: avoid; }
 }
+
+/* Click feedback (src/components/click-feedback.tsx): the pressed button while the server works. */
+[data-pending] { position: relative; opacity: 0.65; pointer-events: none; cursor: progress; }
+[data-pending]::after {
+  content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-inline-start: 0.45em; vertical-align: -0.1em;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 9999px; animation: cf-spin 0.7s linear infinite;
+}
+@keyframes loadbar { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+@keyframes cf-spin { to { transform: rotate(360deg); } }

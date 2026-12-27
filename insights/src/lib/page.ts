@@ -19,10 +19,19 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 export async function pageContext(spP: Promise<SP>, module: ModuleKey) {
   const sp = await spP;
   const viewer = await requireModule(module);
-  const client = await db.client.findUniqueOrThrow({ where: { id: viewer.clientId } });
-  // A user limited to some companies sees only those (and never unassigned accounts).
+  // Independent reads in parallel: each page view runs these.
+  const [client, companies, tags, accounts, t] = await Promise.all([
+    db.client.findUniqueOrThrow({ where: { id: viewer.clientId } }),
+    // A user limited to some companies sees only those (and never unassigned accounts).
+    db.company.findMany({ where: { clientId: viewer.clientId, ...companyWhere(viewer) }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    db.tag.findMany({ where: { clientId: viewer.clientId }, orderBy: { name: "asc" }, select: { id: true, name: true, color: true } }),
+    db.adAccount.findMany({
+      where: { connection: { clientId: viewer.clientId }, enabled: true, ...accessWhere(viewer.access) },
+      select: { id: true, name: true, platform: true, externalId: true, company: { select: { name: true } } }, orderBy: [{ platform: "asc" }, { name: "asc" }],
+    }),
+    getDict(),
+  ]);
   const limited = !!viewer.access;
-  const companies = await db.company.findMany({ where: { clientId: client.id, ...companyWhere(viewer) }, orderBy: { name: "asc" }, select: { id: true, name: true } });
 
   const companyId = (one(sp.company) === "none" && !limited) || companies.some((c) => c.id === one(sp.company)) ? one(sp.company) : undefined;
   const platform: Platform | undefined = platformFromSlug(one(sp.platform)) ?? undefined;
@@ -32,7 +41,6 @@ export async function pageContext(spP: Promise<SP>, module: ModuleKey) {
   let accountIds = await scopedAccountIds(client.id, { companyId, platform, accountIds: acc.length ? acc : undefined, access: viewer.access });
   // ?camp= / ?set= / ?ad= — a campaign, ad set or ad filter (the most specific one given wins).
   // …or ?tag= / ?stage= — campaigns carrying a tag, ad sets in a funnel stage.
-  const tags = await db.tag.findMany({ where: { clientId: client.id }, orderBy: { name: "asc" }, select: { id: true, name: true, color: true } });
   const byEntity = await entityFromParams(sp, accountIds);
   const picked = byEntity ?? (await entityFromTags(sp, accountIds, tags.map((x) => x.id)));
   if (picked) accountIds = picked.accountIds;
@@ -40,17 +48,13 @@ export async function pageContext(spP: Promise<SP>, module: ModuleKey) {
   // queued in the background, so the page never waits for it.
   void refreshIfStale(accountIds).catch(() => {});
   const fresh = await freshness(accountIds);
-  const accounts = await db.adAccount.findMany({
-    where: { connection: { clientId: client.id }, enabled: true, ...accessWhere(viewer.access) },
-    select: { id: true, name: true, platform: true, externalId: true, company: { select: { name: true } } }, orderBy: [{ platform: "asc" }, { name: "asc" }],
-  });
   const scope: Scope = { accountIds, currency: client.reportingCurrency, ...(picked ? { entity: picked.filter } : {}) };
 
   return {
     sp, one: (k: string) => one(sp[k]), viewer, client, companies, limited, entityPick: byEntity ? { level: byEntity.filter.level, items: byEntity.items } : null,
     tags, tagPick: !byEntity && picked ? { tag: one(sp.tag), stage: one(sp.stage) } : { tag: "", stage: "" }, companyId, platform, range, acc, freshness: fresh,
     accounts: accounts.map((a) => ({ id: a.id, name: a.name, platform: a.platform, externalId: a.externalId, company: a.company?.name ?? "Unassigned" })),
-    prev: previousRange(range), scope, t: await getDict(),
+    prev: previousRange(range), scope, t,
   };
 }
 

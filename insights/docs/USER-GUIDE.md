@@ -8,7 +8,7 @@ Rule that applies everywhere: **the app suggests, a person approves.** Nothing c
 
 ## 0. First set-up (once per workspace)
 
-1. **Ad accounts** → connect Meta, Google Ads, TikTok, Snapchat, LinkedIn, DV360, StackAdapt. Tick the accounts to include. The first sync loads ~60 days; after that the worker refreshes every few minutes.
+1. **Ad accounts** → connect Meta, Google Ads, TikTok, Snapchat, LinkedIn, DV360, StackAdapt. The platform lists every account your login can reach; nothing is ticked at first — **tick only the accounts you want**, then save. Change it any time with **Choose accounts** on the login (unticking removes that account and its synced numbers from the dashboard; nothing changes on the platform). The first sync loads ~60 days; after that the worker refreshes every few minutes.
 2. **Companies** → one company per brand/developer you manage. Assign each ad account to its company and set monthly budgets. Everything in the app can then be filtered per company.
 3. **Settings** → reporting currency, workspace logo, language.
 4. **Team** → invite people. Each person gets a role (owner / manager / viewer), the sections they can see, the companies they can see, and individual features (e.g. "See phone numbers and emails").

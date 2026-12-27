@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { getDict, getLang } from "@/lib/i18n";
 import { MODULES, type ModuleKey } from "@/lib/modules";
 import { ROLE_LABEL, canFeature, canManageTeam, canUse, getViewer } from "@/lib/tenancy";
+import { Suspense } from "react";
+import { ClickFeedback } from "./click-feedback";
 import { MobileNav } from "./mobile-nav";
 import { NavLink } from "./nav-link";
 
@@ -71,6 +73,7 @@ export async function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen md:flex">
+      <Suspense fallback={null}><ClickFeedback /></Suspense>
       <MobileNav>{nav}</MobileNav>
       <aside className="no-print sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto bg-side p-4 md:flex">
         {nav}

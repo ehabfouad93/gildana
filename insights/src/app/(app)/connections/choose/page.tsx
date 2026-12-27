@@ -31,15 +31,16 @@ export default async function ChooseAccounts({ searchParams }: { searchParams: P
     ...reach.map((a) => ({ externalId: a.externalId, name: a.name, currency: a.currency, status: ACCOUNT_STATUS[a.status ?? ""] ?? "", source: a.source || "chosen", added: have.has(a.externalId), reachable: true })),
     ...conn.accounts.filter((a) => !reach.some((r) => r.externalId === a.externalId)).map((a) => ({ externalId: a.externalId, name: a.name, currency: a.currency, status: "", source: "in the dashboard", added: true, reachable: false })),
   ];
-  // A new login starts with what was picked in the platform's window; afterwards, with what is already in the dashboard.
-  const initial = isNew && !conn.accounts.length ? reach.filter((a) => (a.source ?? "chosen") === "chosen").map((a) => a.externalId) : conn.accounts.map((a) => a.externalId);
+  // A new login starts with nothing ticked (Meta and others return every account the person can reach,
+  // not only the ones they meant) — unless there is just one account. Afterwards: what is in the dashboard.
+  const initial = isNew && !conn.accounts.length ? (reach.length === 1 ? [reach[0].externalId] : []) : conn.accounts.map((a) => a.externalId);
 
   return (
     <>
       <PageHeader title="Choose ad accounts" sub={`${label} · ${conn.label || conn.externalUser || "login"} — tick the accounts to bring into the dashboard`}>
         <Link className="btn-ghost" href="/connections">← Ad accounts</Link>
       </PageHeader>
-      {isNew && <div className="card mb-4 border-green-200 bg-green-50 text-sm">Connected. The accounts you picked in {label}&apos;s window are ticked; accounts reachable through your businesses are listed below — tick any you also want. Only ticked accounts are added and synced.</div>}
+      {isNew && <div className="card mb-4 border-green-200 bg-green-50 text-sm">Connected. {label} lists every ad account this login can reach{reach.length > 1 ? ` (${reach.length})` : ""} — <b>tick only the ones you want in the dashboard</b>, then save. Nothing is added or synced until you do, and you can change the choice any time from Ad accounts → Choose accounts.</div>}
       {error && <div className="card mb-4 border-red-200 bg-red-50 text-sm text-bad">{label} refused to list the accounts: {error}</div>}
       <AccountChooser connectionId={conn.id} rows={rows} initial={initial} next={next} platformLabel={label} />
     </>
