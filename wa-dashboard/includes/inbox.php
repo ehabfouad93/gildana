@@ -226,8 +226,9 @@ function inbox_person(array &$r): void
 /** The Inbox's Tag / List filter for this request (set by the threads call). */
 function inbox_contact_filter(?array $set = null): array
 {
-    static $f = ['tag' => '', 'list' => 0];
-    if ($set !== null) $f = ['tag' => mb_substr(trim((string) ($set['tag'] ?? '')), 0, 60), 'list' => max(0, (int) ($set['list'] ?? 0))];
+    static $f = ['tag' => '', 'list' => 0, 'ad' => ''];
+    if ($set !== null) $f = ['tag' => mb_substr(trim((string) ($set['tag'] ?? '')), 0, 60), 'list' => max(0, (int) ($set['list'] ?? 0)),
+                             'ad' => mb_substr(trim((string) ($set['ad'] ?? '')), 0, 190)];
     return $f;
 }
 
@@ -235,6 +236,12 @@ function inbox_from_sql(int $clientId, string $from, bool $replied): array
 {
     // Tag / List first: it applies with or without a campaign or automation picked.
     $cf = inbox_contact_filter();
+    if ($cf['ad'] !== '') {
+        [$as, $ap] = inbox_ad_campaign_sql($clientId, $cf['ad']);
+        inbox_contact_filter(['ad' => ''] + $cf);                    // the rest, then put it back
+        try { [$rs, $rp] = inbox_from_sql($clientId, $from, $replied); } finally { inbox_contact_filter($cf); }
+        return [$as . $rs, array_merge($ap, $rp)];
+    }
     if ($cf['tag'] !== '' || $cf['list'] > 0) {
         require_once __DIR__ . '/contacts.php';
         if ($cf['list'] > 0 && !db_val("SELECT 1 FROM contact_lists WHERE id=? AND client_id=?", [$cf['list'], $clientId])) return [' AND 0', []];
@@ -243,6 +250,54 @@ function inbox_from_sql(int $clientId, string $from, bool $replied): array
         return [$cs . $fs, array_merge($cp, $fp)];
     }
     return inbox_from_sql_inner($clientId, $from, $replied);
+}
+
+/** Contacts Meta's ads brought, as SQL over `contacts c`: an ad or campaign id, or a Meta platform. */
+function inbox_meta_origin_sql(): string
+{
+    return "(COALESCE(c.meta_campaign_id,'')<>'' OR COALESCE(c.meta_ad_id,'')<>'' OR c.platform IN ('facebook','instagram','messenger','whatsapp_ad','meta'))";
+}
+
+/**
+ * The people of one Meta ad campaign, by its name in Ads Manager: the campaign that first brought
+ * them, any later one they came back from (a comment, a message, a WhatsApp ad), or the campaign
+ * of the ad they clicked when only the ad is known.
+ */
+function inbox_ad_campaign_sql(int $clientId, string $name): array
+{
+    $or = []; $p = [];
+    if (db_has_column('contacts', 'campaign')) { $or[] = '(c.campaign=? AND ' . inbox_meta_origin_sql() . ')'; $p[] = $name; }
+    if (db_has_column('meta_ad_map', 'campaign_name')) {
+        $or[] = "(COALESCE(c.meta_ad_id,'')<>'' AND EXISTS (SELECT 1 FROM meta_ad_map am WHERE am.client_id=c.client_id AND am.ad_id=c.meta_ad_id AND am.campaign_name=?))"; $p[] = $name;
+        if (db_has_column('contact_sources', 'campaign_id')) {
+            $or[] = "EXISTS (SELECT 1 FROM contact_sources cs JOIN meta_ad_map am2 ON am2.client_id=cs.client_id AND am2.campaign_id=cs.campaign_id AND am2.campaign_name=?
+                              WHERE cs.contact_id=c.id AND cs.client_id=c.client_id AND cs.campaign_id<>'')"; $p[] = $name;
+        }
+    }
+    return $or ? [' AND (' . implode(' OR ', $or) . ')', $p] : [' AND 0', []];
+}
+
+/** The Meta ad campaigns the account's conversations came from: [[name, n (people), last], …], latest first. */
+function inbox_ad_campaigns(int $clientId): array
+{
+    if (!db_has_column('contacts', 'campaign')) return [];
+    $q = ["SELECT c.campaign name, c.id contact_id, COALESCE(c.referred_at, c.created_at) at FROM contacts c WHERE c.client_id=? AND COALESCE(c.campaign,'')<>'' AND " . inbox_meta_origin_sql()];
+    $p = [$clientId];
+    if (db_has_column('meta_ad_map', 'campaign_name')) {
+        $q[] = "SELECT am.campaign_name, c.id, COALESCE(c.referred_at, c.created_at) FROM contacts c JOIN meta_ad_map am ON am.client_id=c.client_id AND am.ad_id=c.meta_ad_id
+                 WHERE c.client_id=? AND COALESCE(am.campaign_name,'')<>''"; $p[] = $clientId;
+        if (db_has_column('contact_sources', 'campaign_id')) {
+            $q[] = "SELECT am.campaign_name, cs.contact_id, cs.created_at FROM contact_sources cs JOIN meta_ad_map am ON am.client_id=cs.client_id AND am.campaign_id=cs.campaign_id
+                     WHERE cs.client_id=? AND cs.campaign_id<>'' AND COALESCE(am.campaign_name,'')<>''"; $p[] = $clientId;
+        }
+    }
+    try {
+        // Only people with a conversation, and only those this user may see.
+        [$scope, $sp] = crm_scope('co');
+        return db_all("SELECT x.name, COUNT(DISTINCT x.contact_id) n, MAX(x.at) last FROM (" . implode(' UNION ALL ', $q) . ") x JOIN contacts co ON co.id=x.contact_id
+                        WHERE EXISTS (SELECT 1 FROM messages m WHERE m.client_id=co.client_id AND m.contact_id=co.id){$scope}
+                        GROUP BY x.name ORDER BY last DESC LIMIT 200", array_merge($p, $sp));
+    } catch (Throwable $e) { error_log('inbox_ad_campaigns: ' . $e->getMessage()); return []; }
 }
 
 function inbox_from_sql_inner(int $clientId, string $from, bool $replied): array
@@ -720,7 +775,7 @@ function inbox_handle_ajax(array $client): void
     if ($a === '') return;
 
     if ($a === 'threads') {
-        inbox_contact_filter(['tag' => (string) ($_GET['tag'] ?? ''), 'list' => (int) ($_GET['list'] ?? 0)]);
+        inbox_contact_filter(['tag' => (string) ($_GET['tag'] ?? ''), 'list' => (int) ($_GET['list'] ?? 0), 'ad' => (string) ($_GET['ad'] ?? '')]);
         json_out(['ok' => true, 'threads' => inbox_threads($cid, trim((string) ($_GET['q'] ?? '')), 200, (string) ($_GET['ch'] ?? ''), (string) ($_GET['line'] ?? ''),
                                                            (string) ($_GET['from'] ?? ''), !empty($_GET['replied'])),
                   'split' => inbox_split($client), 'sync' => inbox_sync_progress($client)]);
@@ -892,6 +947,16 @@ function inbox_handle_ajax(array $client): void
     if ($a === 'resend') {
         verify_csrf();
         json_out(inbox_resend($client, (int) ($_POST['message'] ?? 0), !empty($_POST['schedule'])));
+    }
+    if ($a === 'automations') {
+        json_out(['ok' => true, 'automations' => inbox_automations($cid)]);
+    }
+    if ($a === 'start_automation') {
+        verify_csrf();
+        if (function_exists('can_write') && !can_write()) json_out(['ok' => false, 'error' => 'You can only look at this account.']);
+        $ln = (string) ($_POST['line'] ?? '');
+        json_out(inbox_start_automation($client, (int) ($_POST['contact'] ?? 0), (int) ($_POST['flow'] ?? 0), (string) ($_POST['channel'] ?? 'whatsapp'),
+                                        $ln !== '' && wa_line_valid($ln) ? $ln : null));
     }
     if ($a === 'templates') {
         json_out(['ok' => true, 'templates' => inbox_templates($cid)]);
@@ -1360,4 +1425,85 @@ function inbox_bot_paused(array $contact): bool
 {
     $u = $contact['bot_paused_until'] ?? null;
     return $u !== null && strtotime((string) $u) > time();
+}
+
+/* ───────────────────── starting an automation from a conversation ───────────────────── */
+
+/**
+ * The automations a person can be put into from the Inbox: switched on, with a first step, and
+ * not one that answers a comment. 'template' says it opens with an approved template, which is
+ * the only kind WhatsApp lets through after 24 hours.
+ */
+function inbox_automations(int $clientId): array
+{
+    $out = [];
+    foreach (db_all("SELECT f.id, f.name, f.kind, s.type first FROM flows f JOIN flow_steps s ON s.id=f.first_step_id
+                      WHERE f.client_id=? AND f.kind IN ('bot','agent') AND f.status='active' AND s.type NOT IN ('comment_reply','comment_dm')
+                      ORDER BY f.name", [$clientId]) as $f) {
+        $out[] = ['id' => (int) $f['id'], 'name' => (string) $f['name'], 'kind' => $f['kind'] === 'agent' ? 'AI Chat Agent' : 'Automation', 'template' => $f['first'] === 'template'];
+    }
+    return $out;
+}
+
+/**
+ * Start an automation for this person now, from the number (or channel) of the conversation.
+ * On the Business API and Messenger / Instagram they must have written in the last 24 hours;
+ * a linked phone has no such rule. Whatever was running for them ends, and a bot paused by a
+ * takeover is handed back — starting an automation is asking the bot to carry on.
+ */
+function inbox_start_automation(array $client, int $contactId, int $flowId, string $channel = 'whatsapp', ?string $line = null): array
+{
+    require_once __DIR__ . '/automation.php';
+    require_once __DIR__ . '/social.php';
+    $cid = (int) $client['id'];
+    $no = fn(string $e) => ['ok' => false, 'error' => $e];
+    $contact = db_row("SELECT * FROM contacts WHERE id=? AND client_id=?", [$contactId, $cid]);
+    if (!$contact) return $no('Contact not found.');
+    if (($contact['opt_in_status'] ?? '') === 'out') return $no('This contact opted out, so we cannot message them.');
+    $flow = null;
+    foreach (inbox_automations($cid) as $x) if ($x['id'] === $flowId) $flow = $x;
+    if (!$flow) return $no('That automation is not switched on.');
+    if (!in_array($channel, ['whatsapp', 'messenger', 'instagram', 'web'], true)) $channel = 'whatsapp';
+    if (!isset(social_reach($contact)[$channel])) return $no('This person cannot be reached on ' . $channel . '.');
+
+    $via = $client;
+    if ($channel === 'whatsapp') {
+        $snd = sender_for($client, sending_user(), $line, $contact);
+        if (!$snd['ok']) return $no((string) $snd['error']);
+        // Their answers on a salesperson's own phone never reach the bot, so it would stop at the first question.
+        if (str_starts_with((string) ($snd['line'] ?? ''), 'u')) return $no('Automations do not run on a salesperson\'s own phone — choose one of the company\'s numbers under "From".');
+        $via = $snd['client'];
+        if (!$flow['template'] && !inbox_window_open($contact, $via)) return $no('More than 24 hours since they last wrote to this number. Choose an automation that opens with a template, or send from a linked phone.');
+    } elseif (!social_window_open($contact, $channel)) {
+        return $no('More than 24 hours since they last wrote here — Meta does not allow a message now.');
+    }
+    // A double click, or two people at once.
+    if (db_val("SELECT 1 FROM flow_runs WHERE flow_id=? AND contact_id=? AND created_at > NOW() - INTERVAL 15 SECOND LIMIT 1", [$flowId, $contactId])) return $no('It was started just now.');
+
+    db_run("UPDATE flow_runs SET status='stopped', updated_at=NOW() WHERE contact_id=? AND client_id=? AND status IN ('active','waiting_input','waiting_timer')", [$contactId, $cid]);
+    inbox_resume_bot($cid, $contactId);
+    $contact['bot_paused_until'] = null;
+    $lastMsg = (int) db_val("SELECT COALESCE(MAX(id),0) FROM messages WHERE client_id=? AND contact_id=?", [$cid, $contactId]);
+    $was = auto_replying(); auto_replying(true);       // a person asked for it now: not queued behind campaigns
+    try {
+        auto_start($via, $contact, db_row("SELECT * FROM flows WHERE id=?", [$flowId]), '', [], $channel, ['trigger_kind' => 'inbox']);
+    } finally {
+        auto_replying($was);
+        if (function_exists('channel_route')) channel_route(null, true);
+    }
+    $run  = db_row("SELECT id, status FROM flow_runs WHERE flow_id=? AND contact_id=? ORDER BY id DESC LIMIT 1", [$flowId, $contactId]) ?: ['id' => 0, 'status' => ''];
+    $msgs = db_all("SELECT status, error_title FROM messages WHERE client_id=? AND contact_id=? AND direction='out' AND id>? ORDER BY id", [$cid, $contactId, $lastMsg]);
+    $sent = count(array_filter($msgs, fn($m) => ($m['status'] ?? '') !== 'failed'));
+    $bad  = array_values(array_filter($msgs, fn($m) => ($m['status'] ?? '') === 'failed'));
+    $res = match (true) {
+        !$sent && (bool) $bad           => $no('It started, but the first message was refused: ' . rtrim((string) $bad[0]['error_title'] ?: 'unknown error', '. ') . '.'),
+        !$sent && $run['status'] === 'blocked' => $no('It could not send its first message — check your credits and the first step.'),
+        !$sent                          => ['ok' => true, 'message' => '"' . $flow['name'] . '" started. Nothing is sent yet — it carries on when they write, or when its wait ends.'],
+        default                         => ['ok' => true, 'message' => '"' . $flow['name'] . '" started.'],
+    };
+    if (function_exists('activity_log')) {
+        activity_log('inbox.php', 'start_automation', ['client_id' => $cid, 'target_type' => $flow['kind'] === 'Automation' ? 'automation' : 'agent', 'target_id' => $flowId, 'target_name' => $flow['name'],
+            'ok' => $res['ok'], 'result' => 'For ' . ((string) $contact['name'] ?: '+' . $contact['phone_e164']) . ' — ' . ($res['message'] ?? $res['error'])]);
+    }
+    return $res;
 }

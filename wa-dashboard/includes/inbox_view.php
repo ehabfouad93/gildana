@@ -188,7 +188,9 @@ if (isset($CLIENT['id'])) { require_once __DIR__ . '/webchat.php'; if (webchat_r
       /* Tag and List: the people with a tag, or in a list. */
       $IB_TAGS = []; $IB_LISTS = [];
       if (isset($CLIENT['id'])) { require_once __DIR__ . '/contacts.php'; $IB_TAGS = contact_tags((int) $CLIENT['id']); $IB_LISTS = db_all("SELECT id, name, (SELECT COUNT(*) FROM contact_list_members m WHERE m.list_id=l.id) n FROM contact_lists l WHERE client_id=? ORDER BY name", [(int) $CLIENT['id']]); }
-      $IB_HAS_FROM = $IB_HAS_FROM || $IB_TAGS || $IB_LISTS;
+      // Meta ad campaigns, by their name in Ads Manager.
+      $IB_ADS = isset($CLIENT['id']) ? inbox_ad_campaigns((int) $CLIENT['id']) : [];
+      $IB_HAS_FROM = $IB_HAS_FROM || $IB_TAGS || $IB_LISTS || $IB_ADS;
       $IB_SYNC = isset($CLIENT) && function_exists('inbox_sync_lines') && inbox_sync_lines($CLIENT) && (!function_exists('can_write') || can_write()); ?>
     <?php /* The choices live in these two (hidden) selects; the Filter panel below is drawn from them. */ ?>
     <?php if ($IB_HAS_LINES): ?>
@@ -206,13 +208,15 @@ if (isset($CLIENT['id'])) { require_once __DIR__ . '/webchat.php'; if (webchat_r
     </select>
     <input type="checkbox" id="ib-replied" hidden <?= !empty($_GET['replied']) ? 'checked' : '' ?>>
     <?php endif; ?>
+    <?php if ($IB_ADS): ?><select id="ib-ad" hidden aria-hidden="true"><option value="">Any ad campaign</option>
+      <?php foreach ($IB_ADS as $ad): ?><option value="<?= e((string) $ad['name']) ?>" data-sub="<?= number_format((int) $ad['n']) ?> <?= (int) $ad['n'] === 1 ? 'person' : 'people' ?> · last <?= e(date('j M Y', strtotime((string) $ad['last']))) ?>" <?= (string) ($_GET['ad'] ?? '') === (string) $ad['name'] ? 'selected' : '' ?>><?= e((string) $ad['name']) ?></option><?php endforeach; ?></select><?php endif; ?>
     <?php if ($IB_TAGS): ?><select id="ib-tag" hidden aria-hidden="true"><option value="">Any tag</option>
       <?php foreach ($IB_TAGS as $t): ?><option value="<?= e((string) $t['tag']) ?>" data-sub="<?= (int) $t['n'] ?> contact<?= (int) $t['n'] === 1 ? '' : 's' ?>" <?= mb_strtolower((string) ($_GET['tag'] ?? '')) === mb_strtolower((string) $t['tag']) ? 'selected' : '' ?>><?= e((string) $t['tag']) ?></option><?php endforeach; ?></select><?php endif; ?>
     <?php if ($IB_LISTS): ?><select id="ib-list" hidden aria-hidden="true"><option value="">Any list</option>
       <?php foreach ($IB_LISTS as $l): ?><option value="<?= (int) $l['id'] ?>" data-sub="<?= (int) $l['n'] ?> contact<?= (int) $l['n'] === 1 ? '' : 's' ?>" <?= (int) ($_GET['list'] ?? 0) === (int) $l['id'] ? 'selected' : '' ?>><?= e((string) $l['name']) ?></option><?php endforeach; ?></select><?php endif; ?>
     <div class="ib-search" style="display:flex;gap:6px;padding-bottom:6px">
       <input type="text" id="ib-q" placeholder="Search name or number…" style="flex:1;min-width:0">
-      <?php if ($IB_HAS_LINES || $IB_HAS_FROM): ?><button type="button" id="ib-fbtn" class="btn btn-ghost btn-sm" style="white-space:nowrap" aria-haspopup="dialog" aria-expanded="false" title="Filter by number, campaign, automation, tag or list">
+      <?php if ($IB_HAS_LINES || $IB_HAS_FROM): ?><button type="button" id="ib-fbtn" class="btn btn-ghost btn-sm" style="white-space:nowrap" aria-haspopup="dialog" aria-expanded="false" title="Filter by number, Meta ad campaign, campaign, automation, tag or list">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="vertical-align:-2px"><path d="M3 5h18M6 12h12M10 19h4"/></svg> Filter<span id="ib-fcount" class="ib-fcount" hidden></span></button><?php endif; ?>
       <?php if ($IB_SYNC): ?><button type="button" id="ib-sync" class="btn btn-ghost btn-sm" style="white-space:nowrap" title="Bring in your linked phone's chats again — past messages and the real numbers WhatsApp has since revealed">&#8635; Sync</button><?php endif; ?></div>
     <div id="ib-chips" class="ib-chips" hidden></div>
@@ -220,7 +224,7 @@ if (isset($CLIENT['id'])) { require_once __DIR__ . '/webchat.php'; if (webchat_r
     <div id="ib-sync-st" class="text-muted" style="font-size:12px;padding:0 14px 6px" hidden></div>
     <?php if ($IB_HAS_LINES || $IB_HAS_FROM): ?>
     <div id="ib-fpanel" class="ib-fpanel" role="dialog" aria-label="Filter conversations" hidden>
-      <div class="ib-fhead"><input type="text" id="ib-fq" placeholder="Search numbers, campaigns, automations, tags, lists…" autocomplete="off">
+      <div class="ib-fhead"><input type="text" id="ib-fq" placeholder="Search numbers, ad campaigns, automations, tags…" autocomplete="off">
         <button type="button" class="icon-btn" id="ib-fclose" title="Close" aria-label="Close">&#x2715;</button></div>
       <div id="ib-flist" class="ib-flist"></div>
       <div class="ib-ffoot">
@@ -251,11 +255,23 @@ if (isset($CLIENT['id'])) { require_once __DIR__ . '/webchat.php'; if (webchat_r
         <?php endif; ?>
         <button type="button" class="btn btn-ghost btn-sm ib-addlead" id="ib-addlead" hidden>+ Add to CRM as lead</button>
         <button type="button" class="btn btn-ghost btn-sm ib-addlead" id="ib-optin" hidden title="Meta's opt-in card: if they tap it, you can send them offers on Messenger later (Campaigns → Messenger / Instagram)">🔔 Ask to receive offers</button>
+        <?php if (!function_exists('can_write') || can_write()): ?><button type="button" class="btn btn-ghost btn-sm" id="ib-auto-btn" title="Start one of your automations in this conversation">▶ Automation</button><?php endif; ?>
         <span class="ib-bot" id="ib-bot"></span>
         <button type="button" class="btn btn-ghost btn-sm" id="ib-bot-btn"></button>
       </div>
     </div>
     <div class="ib-body" id="ib-body"><div class="ib-empty">Select a conversation to view messages.</div></div>
+    <div class="ib-tpl-overlay" id="ib-auto" hidden>
+      <div class="ib-tpl-card" role="dialog" aria-label="Start an automation">
+        <div class="ib-tpl-head"><strong>Start an automation</strong><button type="button" class="ib-tpl-x" id="ib-auto-x" aria-label="Close">×</button></div>
+        <div class="ib-tpl-body">
+          <div class="ib-note" id="ib-auto-note"></div>
+          <input type="search" id="ib-auto-q" placeholder="Search automations…" aria-label="Search automations" style="width:100%;margin:8px 0;padding:8px 10px;border:1px solid var(--line,#e6e8ef);border-radius:8px;font-size:13px">
+          <div id="ib-auto-list"></div>
+          <div class="ib-tpl-err" id="ib-auto-err" hidden></div>
+        </div>
+      </div>
+    </div>
     <div class="ib-foot" id="ib-foot" style="display:none">
       <select id="ib-from" class="ib-chsel" aria-label="Send from" title="Send from" hidden style="margin:0 0 6px auto;display:block;max-width:100%"></select>
       <form id="ib-form"><select id="ib-ch" class="ib-chsel" aria-label="Reply on" hidden></select><textarea id="ib-text" rows="1" placeholder="Type a reply…"></textarea><button class="btn btn-primary" type="submit">Send</button></form>
@@ -383,7 +399,8 @@ async function loadThreads(){
   const fs = el('ib-from-src') ? el('ib-from-src').value : '';
   const fr = fs && el('ib-replied') && el('ib-replied').checked ? '&replied=1' : '';
   const tg = el('ib-tag') && el('ib-tag').value ? '&tag='+encodeURIComponent(el('ib-tag').value) : '', ls = el('ib-list') && el('ib-list').value ? '&list='+encodeURIComponent(el('ib-list').value) : '';
-  const r = await fetch(IB_URL+IB_SEP+'ajax=threads&q='+q+'&ch='+encodeURIComponent(ibFilter)+'&line='+encodeURIComponent(ibLineFilter)+(fs?'&from='+encodeURIComponent(fs):'')+fr+tg+ls); const d = await r.json();
+  const ad = el('ib-ad') && el('ib-ad').value ? '&ad='+encodeURIComponent(el('ib-ad').value) : '';
+  const r = await fetch(IB_URL+IB_SEP+'ajax=threads&q='+q+'&ch='+encodeURIComponent(ibFilter)+'&line='+encodeURIComponent(ibLineFilter)+(fs?'&from='+encodeURIComponent(fs):'')+fr+tg+ls+ad); const d = await r.json();
   if(!d.ok) return;
   ibSplit = !!d.split; ibSyncShow(d.sync);
   const box = el('ib-threads');
@@ -406,7 +423,7 @@ async function loadThreads(){
   box.onclick = ev => { const th = ev.target.closest('.ib-th'); if (th) openThread(+th.dataset.id, th.dataset.name, th.dataset.phone, th.dataset.split==='1' ? th.dataset.line : null); };
 }
 function openThread(id,name,phone,line){
-  ibCur=id; ibLine=(line===undefined?null:line); ibFrom=null; ibFromPicked=false; ibFromList=[]; ibLast=0; el('ib-body').innerHTML='';
+  if (el('ib-auto')) el('ib-auto').hidden = true; ibCur=id; ibLine=(line===undefined?null:line); ibFrom=null; ibFromPicked=false; ibFromList=[]; ibLast=0; el('ib-body').innerHTML='';
   document.querySelector('.ib-wrap').classList.add('chatting');   // phones: show the chat pane
   el('ib-head').style.display='flex'; el('ib-foot').style.display='block';
   el('ib-hav').textContent=initials(name||phone); el('ib-hname').textContent=name||(phone?'+'+phone:''); el('ib-hphone').textContent=phone?'+'+phone:''; el('ib-hsrc').innerHTML='';
@@ -564,6 +581,7 @@ function ibFilterDraw(){
   const q = (el('ib-fq').value || '').trim().toLowerCase();
   const hit = o => !q || (o.label + ' ' + o.sub).toLowerCase().includes(q);
   const curLine = el('ib-line') ? el('ib-line').value : '', curFrom = el('ib-from-src') ? el('ib-from-src').value : '';
+  const curAd = el('ib-ad') ? el('ib-ad').value : '';
   const curTag = el('ib-tag') ? el('ib-tag').value : '', curList = el('ib-list') ? el('ib-list').value : '';
   const opt = (sel, o, cur) => `<button type="button" class="ib-fopt${o.k===cur?' on':''}" data-sel="${sel}" data-k="${esc(o.k)}">${o.state ? `<i style="background:${ibDot(o.state)}"></i>` : ''}
       <span style="min-width:0"><b>${esc(o.label)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</span><span class="tk">✓</span></button>`;
@@ -576,6 +594,7 @@ function ibFilterDraw(){
          + (m.length > shown.length ? `<button type="button" class="ib-fmore" data-more="${key}">Show all ${m.length}</button>` : '');
   };
   const h = sect('WhatsApp number', 'ib-line', ibOpts('ib-line'), curLine, 'n')
+          + sect('Meta ad campaign', 'ib-ad', ibOpts('ib-ad'), curAd, 'a')
           + sect('Campaign', 'ib-from-src', ibOpts('ib-from-src', 'campaign'), curFrom, 'c')
           + sect('Automation', 'ib-from-src', ibOpts('ib-from-src', 'flow'), curFrom, 'f')
           + sect('Tag', 'ib-tag', ibOpts('ib-tag'), curTag, 't')
@@ -588,6 +607,8 @@ function ibChips(){
   const chips = [];
   const lo = el('ib-line') && el('ib-line').selectedOptions[0], fo = el('ib-from-src') && el('ib-from-src').selectedOptions[0];
   if (lo && lo.value) chips.push(['line', `<i style="background:${ibDot(lo.dataset.state)}"></i><span>${esc(lo.textContent.trim())}</span>`]);
+  const ao = el('ib-ad') && el('ib-ad').selectedOptions[0];
+  if (ao && ao.value) chips.push(['ad', `<span>Meta: ${esc(ao.textContent.trim())}</span>`]);
   if (fo && fo.value) chips.push(['from', `<span>${fo.dataset.group==='campaign' ? 'Campaign' : 'Automation'}: ${esc(fo.textContent.trim())}</span>`]);
   if (fo && fo.value && el('ib-replied').checked) chips.push(['replied', '<span>Replied</span>']);
   const to = el('ib-tag') && el('ib-tag').selectedOptions[0], lo2 = el('ib-list') && el('ib-list').selectedOptions[0];
@@ -611,7 +632,7 @@ if (el('ib-fbtn')) {
   el('ib-fclose').addEventListener('click', () => ibFilterOpen(false));
   el('ib-fdone').addEventListener('click', () => ibFilterOpen(false));
   el('ib-fq').addEventListener('input', ibFilterDraw);
-  el('ib-fclear').addEventListener('click', () => { ['ib-line','ib-from-src','ib-tag','ib-list'].forEach(i => { if (el(i)) el(i).value = ''; }); ibFilterApply(); });
+  el('ib-fclear').addEventListener('click', () => { ['ib-line','ib-from-src','ib-ad','ib-tag','ib-list'].forEach(i => { if (el(i)) el(i).value = ''; }); ibFilterApply(); });
   el('ib-freplied').addEventListener('change', e => { el('ib-replied').checked = e.target.checked; ibFilterApply(); });
   el('ib-flist').addEventListener('click', e => {
     const more = e.target.closest('[data-more]'); if (more) { ibF.more[more.dataset.more] = true; ibFilterDraw(); return; }
@@ -622,7 +643,7 @@ if (el('ib-fbtn')) {
   el('ib-chips').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const k = b.parentElement.dataset.chip;
-    if (k === 'line') el('ib-line').value = ''; else if (k === 'from') el('ib-from-src').value = ''; else if (k === 'tag') el('ib-tag').value = ''; else if (k === 'list') el('ib-list').value = ''; else el('ib-replied').checked = false;
+    if (k === 'line') el('ib-line').value = ''; else if (k === 'from') el('ib-from-src').value = ''; else if (k === 'ad') el('ib-ad').value = ''; else if (k === 'tag') el('ib-tag').value = ''; else if (k === 'list') el('ib-list').value = ''; else el('ib-replied').checked = false;
     ibFilterApply();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && ibF.open) ibFilterOpen(false); });
@@ -708,12 +729,51 @@ function showResendErr(btn, msg){
 }
 document.querySelector('.ib-tpl-open')?.addEventListener('click', openTpl);
 
+/* ── Start an automation in the open conversation. Inside 24 hours any of them; after that, on the
+   Business API, only one that opens with a template. A linked phone has no such rule. ── */
+let ibAutos = null;
+const autoClose = () => { el('ib-auto').hidden = true; };
+function autoDraw(){
+  const q = el('ib-auto-q').value.trim().toLowerCase(), list = (ibAutos||[]).filter(a => !q || a.name.toLowerCase().includes(q));
+  const social = ibCh === 'messenger' || ibCh === 'instagram' || ibCh === 'web';
+  const f = ibFromList.find(x => x.key === ibFrom);
+  el('ib-auto-note').textContent = (ibOpen ? 'It starts now' : (social ? 'More than 24 hours since they last wrote — Meta does not allow a message here now' : 'More than 24 hours since they last wrote — only automations that open with a template can start'))
+    + (!social && f ? ', from ' + f.label : '') + '. ' + (ibOpen ? 'It replaces any automation running for them and hands the chat back to the bot.' : '');
+  el('ib-auto-list').innerHTML = list.length ? list.map(a => { const can = ibOpen || (!social && a.template);
+    return `<button type="button" class="ib-tpl-row" data-auto="${a.id}" ${can ? '' : 'disabled style="opacity:.5;cursor:not-allowed"'}><b>${esc(a.name)}</b><span>${esc(a.kind)}${a.template ? ' · opens with a template' : ''}</span></button>`; }).join('')
+    : `<p class="text-muted" style="font-size:12.5px">${q ? 'Nothing matches.' : 'No automation is switched on. Switch one on in Automations.'}</p>`;
+}
+el('ib-auto-btn')?.addEventListener('click', async () => {
+  if (!ibCur) return;
+  el('ib-auto').hidden = false; el('ib-auto-err').hidden = true; el('ib-auto-q').value = '';
+  el('ib-auto-list').innerHTML = '<p class="text-muted" style="font-size:12.5px">Loading…</p>';
+  try { const d = await (await fetch(IB_URL+IB_SEP+'ajax=automations')).json(); ibAutos = d.ok ? d.automations : []; } catch (e) { ibAutos = []; }
+  autoDraw();
+});
+el('ib-auto-x').addEventListener('click', autoClose);
+el('ib-auto').addEventListener('click', e => { if (e.target === el('ib-auto')) autoClose(); });
+el('ib-auto-q').addEventListener('input', autoDraw);
+el('ib-auto-list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-auto]'); if (!b || b.disabled || !ibCur) return;
+  const all = el('ib-auto-list').querySelectorAll('button'), who = ibCur; all.forEach(x => x.disabled = true); b.querySelector('span').textContent = 'Starting…';
+  const fd = new FormData(); fd.append('ajax','start_automation'); fd.append('csrf_token',IB_CSRF); fd.append('contact',who); fd.append('flow',b.dataset.auto); fd.append('channel',ibCh||'whatsapp');
+  if (ibFrom && !['messenger','instagram','web'].includes(ibCh)) fd.append('line', ibFrom); else if (ibLine) fd.append('line', ibLine);
+  let d; try { d = await (await fetch(IB_URL,{method:'POST',body:fd})).json(); } catch (x) { d = {ok:false, error:'Could not reach the server — check the conversation before trying again.'}; }
+  if (who !== ibCur) return;
+  if (d.ok) {
+    autoClose(); if (window.showToast) showToast(d.message);
+    // Started from another number (a linked phone): it is in that number's conversation now.
+    if (ibSplit && ibLine !== null && ibFrom && ibFrom !== ibLine) { ibLine = ibFrom; ibFromPicked = false; ibLast = 0; el('ib-body').innerHTML = ''; }
+  } else { autoDraw(); el('ib-auto-err').hidden = false; el('ib-auto-err').textContent = d.error || 'Could not start it.'; }
+  pollThread(); loadThreads();
+});
+
 let ibTpls = null, ibPick = null;
 const tplBack = () => el('ib-tpl');
 
 function closeTpl(){ tplBack().hidden = true; ibPick = null; }
 tplBack().addEventListener('click', e=>{ if(e.target === tplBack()) closeTpl(); });
-document.querySelector('.ib-tpl-x').addEventListener('click', closeTpl);
+document.querySelector('#ib-tpl .ib-tpl-x').addEventListener('click', closeTpl);
 el('ib-tpl-back').addEventListener('click', ()=> renderTplList());
 
 async function openTpl(preselectId){
