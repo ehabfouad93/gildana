@@ -254,5 +254,5 @@ function pw_handle_inbound(array $client, array $in): void
 
     // A personal number has no interactive buttons, so a numbered reply ("2") or the button
     // title arrives as ordinary text; the engine's existing free-text matching resolves it.
-    automation_handle_inbound($client, $contact, ['type' => $type, 'text' => $text, 'button_id' => '']);
+    automation_handle_inbound($client, $contact, ['type' => $type, 'text' => $text, 'button_id' => '', 'message_id' => (int) $inMsgId]);
 }

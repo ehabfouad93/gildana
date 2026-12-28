@@ -298,6 +298,7 @@ foreach (($data['entry'] ?? []) as $entry) {
                 automation_handle_inbound($client, $contact, [
                     'type' => $mtype, 'text' => $text, 'button_id' => $buttonId,
                     'referral' => $referral, 'context_id' => (string) ($in['context']['id'] ?? ''),
+                    'message_id' => (int) $inMsgId,
                 ]);
             }
         }

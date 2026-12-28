@@ -27,6 +27,26 @@ function auto_flow(int $flowId): ?array   { return db_row("SELECT * FROM flows W
 function auto_step(int $stepId): ?array    { return $stepId ? db_row("SELECT * FROM flow_steps WHERE id=?", [$stepId]) : null; }
 function auto_cfg(array $step): array       { $c = json_decode((string) ($step['config'] ?? ''), true); return is_array($c) ? $c : []; }
 
+/**
+ * The automation step whose message carries a tapped button: ['run' => row, 'step' => id], or null
+ * when it is not one of ours, the automation is switched off, or the button is no longer on it.
+ */
+function auto_tapped_step(int $contactId, string $wamid, string $text, string $buttonId): ?array
+{
+    $fm = db_row("SELECT fm.run_id, fm.step_id FROM flow_messages fm JOIN flow_runs r ON r.id=fm.run_id JOIN flows f ON f.id=r.flow_id
+                   WHERE fm.wa_message_id=? AND r.contact_id=? AND f.status NOT IN ('archived','paused') ORDER BY fm.id DESC LIMIT 1", [$wamid, $contactId]);
+    $step = $fm ? auto_step((int) $fm['step_id']) : null;
+    if (!$step) return null;
+    $cfg = auto_cfg($step);
+    $ok = match ((string) $step['type']) {
+        'buttons'  => preg_match('/^b(\d+)$/', $buttonId, $m) && isset($cfg['buttons'][(int) $m[1]]),
+        'list_msg' => preg_match('/^o(\d+)$/', $buttonId, $m) && isset($cfg['options'][(int) $m[1]]),
+        'template' => auto_template_route((array) ($cfg['routes'] ?? []), $text, $buttonId) !== null,
+        default    => false,
+    };
+    return $ok ? ['run' => db_row("SELECT * FROM flow_runs WHERE id=?", [(int) $fm['run_id']]), 'step' => (int) $step['id']] : null;
+}
+
 /** Most recent non-terminal run for a contact. */
 function auto_active_run(int $contactId): ?array
 {
@@ -1348,7 +1368,7 @@ function auto_inbound_decide(array $client, array $contact, array $message, stri
     /* It answers a campaign that continues into an automation: that campaign's trigger comes
        first — ahead of a conversation left waiting from before the campaign, and of a takeover
        from the Inbox that happened before the campaign went out (see automation_campaign_claim). */
-    if ($channel === 'whatsapp' && ($claim = automation_campaign_claim($client, $contact, $text, $buttonId))) return $claim;
+    if ($channel === 'whatsapp' && ($claim = automation_campaign_claim($client, $contact, $text, $buttonId, (int) ($message['message_id'] ?? 0)))) return $claim;
 
     // A human is handling this chat (they replied from the Inbox) — stay out of the way.
     // The inbound is still logged by webhook.php, so nothing is lost.
@@ -1372,6 +1392,16 @@ function auto_inbound_decide(array $client, array $contact, array $message, stri
                           WHERE fm.wa_message_id=? AND r.contact_id=? AND r.status='waiting_input' ORDER BY r.id DESC LIMIT 1",
                         [$ctxId, (int) $contact['id']]);
         if ($byMsg) $run = $byMsg;
+        /* A button belongs to the message it is on. Buttons are numbered inside their own step, so
+           one tapped on an earlier message was read as the current step's button with that number
+           — the wrong answer — and one tapped after the end got none. Go back to its step. */
+        if ($buttonId !== '' && ($back = auto_tapped_step((int) $contact['id'], $ctxId, $text, $buttonId))) {
+            if (!$run || (int) $run['id'] !== (int) $back['run']['id'] || $run['status'] !== 'waiting_input' || (int) $run['current_step_id'] !== $back['step']) {
+                db_run("UPDATE flow_runs SET status='stopped', updated_at=NOW() WHERE contact_id=? AND id<>? AND status IN ('active','waiting_input','waiting_timer')",
+                       [(int) $contact['id'], (int) $back['run']['id']]);
+                $run = ['status' => 'waiting_input', 'current_step_id' => $back['step'], 'wait_until' => null] + $back['run'];
+            }
+        }
     }
     // They answered on another channel than the conversation started on: carry on there.
     if ($run && isset($run['channel']) && $run['channel'] !== $channel && $run['status'] === 'waiting_input') {
@@ -2417,11 +2447,15 @@ function automation_campaign_buttons(array $camp): array
  *
  * Returns the decision string for the inbound log, or null when the campaign has no claim.
  */
-function automation_campaign_claim(array $client, array $contact, string $text, string $buttonId): ?string
+function automation_campaign_claim(array $client, array $contact, string $text, string $buttonId, int $messageId = 0): ?string
 {
     if (!function_exists('replies_ready') || !replies_ready()) return null;
+    /* The answer recorded for THIS message. Taking the newest of the last two minutes made a tap
+       on the campaign stand in for whatever they sent next — a button of the automation it had
+       just started was read as the campaign's again, and never answered. */
     $ev = db_row("SELECT re.kind, re.body, re.campaign_id, re.campaign_message_id FROM reply_events re
-                   WHERE re.client_id=? AND re.contact_id=? AND re.campaign_id IS NOT NULL AND re.created_at >= NOW() - INTERVAL 2 MINUTE
+                   WHERE re.client_id=? AND re.contact_id=? AND re.campaign_id IS NOT NULL AND re.created_at >= NOW() - INTERVAL 2 MINUTE"
+                  . ($messageId > 0 ? " AND re.message_id=" . $messageId : '') . "
                    ORDER BY re.id DESC LIMIT 1", [(int) $client['id'], (int) $contact['id']]);
     if (!$ev || $ev['kind'] === 'stop') return null;
     $camp = db_row("SELECT * FROM campaigns WHERE id=? AND client_id=? AND follow_flow_id IS NOT NULL", [(int) $ev['campaign_id'], (int) $client['id']]);
@@ -2457,13 +2491,20 @@ function automation_campaign_claim(array $client, array $contact, string $text, 
     if ((string) $camp['follow_audience'] === 'not_replied') return null;
     $cm = db_row("SELECT * FROM campaign_messages WHERE id=?", [(int) $ev['campaign_message_id']]);
     if (!$cm) return null;
-    /* Already followed up: once per person and campaign — except a tap on ANOTHER card of the same
-       carousel, which starts that card's automation (not one already started for them). */
+    /* Already followed up by itself, which happens once per person and campaign. A person tapping
+       again is asking: another button (or card) starts its own automation, the same one see below. */
     $again = false;
     if (!empty($cm['follow_enrolled_at'])) {
-        if (!str_starts_with((string) ($how ?? ''), 'card ')
-            || db_val("SELECT 1 FROM flow_runs WHERE flow_id=? AND contact_id=? AND created_at >= ? LIMIT 1", [$flowId, (int) $contact['id'], (string) ($cm['sent_at'] ?? $cm['follow_enrolled_at'])]))
-            return 'campaign_done|Already answered the campaign "' . $camp['name'] . '" — its automation runs once per person';
+        if ($ev['kind'] !== 'button') return null;      // typed: the conversation under way, or a keyword, answers it
+        $lastRun = db_val("SELECT MAX(created_at) FROM flow_runs WHERE flow_id=? AND contact_id=? AND created_at >= ?",
+                          [$flowId, (int) $contact['id'], (string) ($cm['sent_at'] ?? $cm['follow_enrolled_at'])]);
+        if ($lastRun) {
+            /* The same button again. While its conversation waits for an answer it is left waiting.
+               Once that ended, the tap starts it afresh, like any button tapped again — but not
+               within a minute, when it is a double tap or the worker has just started it. */
+            if (auto_active_run((int) $contact['id'])) return 'campaign_done|The same button of the campaign "' . $camp['name'] . '" again — its automation already started for this person and is waiting for their answer';
+            if (strtotime((string) $lastRun) > time() - 60) return 'campaign_done|The same button of the campaign "' . $camp['name'] . '" twice within a minute — answered once';
+        }
         $again = true;
     }
     $flow = db_row("SELECT * FROM flows WHERE id=? AND client_id=? AND status NOT IN ('archived','paused')", [$flowId, (int) $client['id']]);

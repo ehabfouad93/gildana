@@ -44,6 +44,8 @@ function reply_track(int $clientId, int $contactId, int $messageId, string $type
         if ($contextWamid !== '') {
             $cm = db_row("SELECT id, campaign_id FROM campaign_messages WHERE wa_message_id=? AND client_id=? LIMIT 1", [$contextWamid, $clientId]);
         }
+        // It answers an automation's own message (its buttons): that conversation's, not the campaign's.
+        if (!$cm && $contextWamid !== '' && db_val("SELECT 1 FROM flow_messages WHERE wa_message_id=? AND client_id=? LIMIT 1", [$contextWamid, $clientId])) return;
         if (!$cm) {
             $last = db_row("SELECT source, source_ref_id, created_at FROM messages WHERE client_id=? AND contact_id=? AND direction='out' AND COALESCE(status,'')<>'failed'
                              ORDER BY id DESC LIMIT 1", [$clientId, $contactId]);
